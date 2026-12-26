@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LITE, ENV, letGo } from './gpu.js';
 import { thin, join } from './many.js';
 import { woolHat } from './hat.js';
+import { dye, SKIN, DARK } from './coats.js';
 import { paint, paintByName, paintMix, KINDS } from './paint.js';
 import { RIM, AIRDEF, AIR } from './look.js';
 import { seated, unseat } from './sit.js';
@@ -135,7 +136,7 @@ export function furMaterial(density, J, shared, uN, uWet, uFine) { // uN: live l
       vec4 tu=textureLod(uTuft,vQ,log2(max(fp*4.,1.)));float T=vSh*(.90+.16*(1.-nv_))*(1.-.7*vF),far=smoothstep(.40,1.10,fp);
       float a_=vSh<.01?1.:mix(clamp((tu.r-T)/max(fp*.55,.07)+.5,0.,1.),1.-smoothstep(-.05,.74,T),far);a_=floor(a_*4.+.5)*.25;if(a_<uSoft)discard;diffuseColor.a=a_; // whole samples: between them some chips scatter dots
       float streak=mix(tu.g,.5,far),r=.62+.38*(streak-.5);
-      float sk=mix(smoothstep(.0,1.,vSh),.55+.35*vSh,vF); diffuseColor.rgb*=mix(vec3(.34,.36,.50),vec3(1.30,1.20,1.04),sk)*(mix(.80,.92,vF)+mix(.30,.14,vF)*r)*(.82+.24*vCl+.16*streak)*(1.-uWet*(.30+.38*streak));`)
+      float sk=mix(smoothstep(.0,1.,vSh),.55+.35*vSh,vF); diffuseColor.rgb*=mix(mix(vec3(.34,.36,.50),vec3(.56,.53,.50),smoothstep(.15,.55,diffuseColor.g)),vec3(1.30,1.20,1.04),sk)*(mix(.80,.92,vF)+mix(.30,.14,vF)*r)*(.82+.24*vCl+.16*streak)*(1.-uWet*(.30+.38*streak));`)
       .replace('#include <opaque_fragment>', `
       float rim=pow(1.-saturate(dot(normal,normalize(vViewPosition))),2.5); outgoingLight+=rim*vSh*(.05+diffuseColor.rgb*.55)*irradiance_hint();outgoingLight+=uWet*smoothstep(.55,1.,streak)*(.12+rim)*irradiance_hint()*.8;outgoingLight+=uAir[3].rgb*(rim_(normal,-vViewPosition)*vSh*vSh*.55);
       #include <opaque_fragment>`)
@@ -176,14 +177,14 @@ export class Bear {
     for (const o of meshes) {
       let j = o.parent, M = one; if (o.parent.name === pre + '_wool') { o.updateMatrix(); M = o.matrix.clone(); j = this.strap; o.parent.remove(o); } else if (o === body || o === this.strap) { const q = node(o); if (o === body) { body = this.p.body = q; } else this.strap = q; j = q; } else { o.updateMatrix(); M = o.matrix.clone(); o.parent.remove(o); }
       let i = joints.indexOf(j); if (i < 0) { i = joints.push(j) - 1; if (/_leg[LR]$/.test(j.name)) { const k = new THREE.Object3D(), q = new THREE.Object3D(); k.name = j.name.replace('leg', 'shin'); k.position.y = KNEE; q.name = k.name + '_'; q.position.y = -KNEE; k.add(q); j.add(k); joints.push(q); this.p[k.name.slice(2)] = k; } /* the shin comes right behind its thigh */ if (/_backpack$/.test(j.name)) { const q = new THREE.Object3D(); q.name = j.name + '_'; j.add(q); joints.push(q); this.p.straps = q; } /* and the straps behind their pack */ } const m = o.material, K = KINDS[m.name];
-      if (m.name === 'fur') { const head = /head|ear/.test(o.name + j.name); fur.push({ g: o.geometry, m: M, j: i, vc: true, aF: [(head ? .05 : .07) * (pre === 'B' ? 1.15 : 1), /head/.test(o.name + j.name) ? 1 : 0] }); continue; }
-      const wool = !!o.geometry.userData.lite; /* the hat shows its own knit, without paint */ const s = K?.[1]?.scale || 1, k = K?.[1]?.bump ?? .03, pt = K?.[1]?.patch; if (pt) patches.push(pt); const blue = pre === 'A' && m.name === 'eye', e = blue ? new THREE.Color('#10508f').multiplyScalar(.55) : m.emissive.clone().multiplyScalar(m.emissiveIntensity); // Big Bear has blue eyes
-      parts.push({ g: o.geometry, m: M, j: i, c: blue ? new THREE.Color('#3d9df0') : m.color, aK: [K ? BKINDS.indexOf(K[0]) + 1 : 0, s, k / s, pt ? patches.length : 0], aM: [m.roughness, m.metalness], aE: [e.r, e.g, e.b] }); if (K && !BKINDS.includes(K[0])) console.error('bear kind ' + K[0]);
+      if (m.name === 'fur') { if (pre === 'A') o.geometry = dye(o, o.name + ' ' + j.name); const head = /head|ear/.test(o.name + j.name); fur.push({ g: o.geometry, m: M, j: i, vc: true, aF: [(head ? .05 : .07) * (pre === 'B' ? 1.15 : 1), /head/.test(o.name + j.name) ? 1 : 0] }); continue; }
+      const wool = !!o.geometry.userData.lite; /* the hat shows its own knit, without paint */ const s = K?.[1]?.scale || 1, k = K?.[1]?.bump ?? .03, pt = K?.[1]?.patch; if (pt) patches.push(pre === 'A' ? [pt[0], pt[1], DARK] : pt); const blue = pre === 'A' && m.name === 'eye', e = blue ? new THREE.Color('#10508f').multiplyScalar(.55) : m.emissive.clone().multiplyScalar(m.emissiveIntensity); // Big Bear has blue eyes
+      parts.push({ g: o.geometry, m: M, j: i, c: blue ? new THREE.Color('#3d9df0') : pre === 'A' && SKIN[m.name] || m.color, aK: [K && !(pre === 'A' && pt) ? BKINDS.indexOf(K[0]) + 1 : 0, s, k / s, pt ? patches.length : 0], aM: [m.roughness, m.metalness], aE: [e.r, e.g, e.b] }); if (K && !BKINDS.includes(K[0])) console.error('bear kind ' + K[0]);
     }
     if (joints.length > JN) console.error('bear: too many joints'); const R = new Joints(this.root, joints), J = R.J, ball = new THREE.Sphere(new THREE.Vector3(0, .8 * this.scale, 0), 2.6 * this.scale); this.joints = R;
     const mesh = (g, m, name, order) => { const o = new THREE.Mesh(g, m); g.boundingSphere = ball; o.name = name; o.castShadow = o.receiveShadow = true; o.renderOrder = order; o.customDepthMaterial = DM; R.add(o); return o; }, DM = depthMat(J);
     // vertex colours of the model are kept for the coat only; the hard parts have flat colours
-    this.hard = mesh(bend(join(parts, { aK: 4, aM: 2, aE: 3 }), joints), seeThrough(paintMix(new THREE.MeshStandardMaterial({ name: 'bearparts', vertexColors: true, alphaToCoverage: true }), BKINDS, { ...JOINT, uniforms: { uJ: J }, patches, glow: true })), 'hard', 0); this.hard.castShadow = false;
+    this.hard = mesh(bend(join(parts, { aK: 4, aM: 2, aE: 3 }), joints), seeThrough(paintMix(new THREE.MeshStandardMaterial({ name: 'bearparts', vertexColors: true, alphaToCoverage: true }), BKINDS, { ...JOINT, uniforms: { uJ: J }, patches, glow: true, cheeks: pre === 'A' ? DARK : null })), 'hard', 0); this.hard.castShadow = false;
     // each in three versions: near the lens, usual, and small in the picture
     const T3 = (g, a) => { const o = thin(g, a); return o.index.count ? o : g; }, fit = k => bend(join(parts.map(q => ({ ...q, g: k > 9 && q.g.userData.lite || T3(q.g.userData.lite || q.g, Math.max(.004, q.g.boundingSphere.radius / k)) })), { aK: 4, aM: 2, aE: 3 }), joints); for (const q of parts) q.g.boundingSphere || q.g.computeBoundingSphere(); this.hards = [this.hard.geometry, fit(15), fit(6)]; for (const g of this.hards) { g.boundingSphere = ball; letGo(g, 'position', 'aJ', 'index'); }
     const coat = (a, b, more = []) => bend(join([...fur.map(q => ({ ...q, g: a ? thin(q.g, q.aF[1] ? a : b) : q.g })), ...more], { aF: 2 }), joints), shells = g => { const o = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = ball; return o; };
