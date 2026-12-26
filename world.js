@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { stage } from './stage.js';
 import { atlas, rim, CHIPPED, clouds, SKY, river, motes } from './look.js';
 import { lay, low, aim, lamps, Feet, Blobs, shafts, beams } from './mood.js';
-import { ENV, LITE } from './gpu.js';
+import { ENV, LITE, oncePic } from './gpu.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Person, Crowd } from './people.js';
@@ -18,7 +18,7 @@ function segRect(ax, az, bx, bz, x0, x1, z0, z1, r) {
   for (let i = 0; i < 4; i++) { const p = i === 0 ? -dx : i === 1 ? dx : i === 2 ? -dz : dz, q = i === 0 ? ax - x0 + r : i === 1 ? x1 + r - ax : i === 2 ? az - z0 + r : z1 + r - az; if (p === 0) { if (q < 0) return false; } else { const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; } } }
   return true;
 }
-let seed = 5; export const reseed = n => { seed = n; }; export const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+let seed = 5; export const reseed = n => { seed = n; }, seedNow = () => seed; export const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
 
 // hour, zenith, horizon, sun colour, sun power, fill, exposure, night (0..1)
 const TOD = [
@@ -76,7 +76,7 @@ export class World {
       fragmentShader: SKY });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), m); this.sky.scale.setScalar(1500); this.sky.frustumCulled = false; this.sky.renderOrder = 700; /* after everything solid: only where nothing hides it is it worked out */ this.scene.add(this.sky);
     this.envScene = new THREE.Scene(); const e = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), m); this.envScene.add(e);
-    this.envG = new THREE.Mesh(new THREE.CircleGeometry(9, 24).rotateX(-PI / 2), new THREE.MeshBasicMaterial()); this.envG.position.y = -.6; this.envScene.add(this.envG);
+    this.envG = new THREE.Mesh(new THREE.CircleGeometry(9, 24).rotateX(-PI / 2), new THREE.MeshBasicMaterial()); this.envG.position.y = -.6; this.envScene.add(this.envG); { const o = new THREE.Mesh(new THREE.PlaneGeometry(.001, .001), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false })); o.frustumCulled = false; this.envScene.add(o); } /* three makes a material like this one for each new picture of the sky and throws it away: as long as this one stays, its program does too */
     this.pm = new THREE.PMREMGenerator(this.renderer); this.envT = -9;
   }
   setTime(h, force) { // runs every frame: no new objects here
@@ -133,8 +133,9 @@ scatter(n, g, list, small = true, cast = true) { const T = this.turns?.[n]?.filt
   person(g, x, z, r, look, y = 0) { const p = new Person({ cast: g.userData.cast ||= new Map(), ...look }); p.root.position.set(x, y, z); p.root.rotation.y = p.home = r; g.add(p.root); this.people.push(p); return p; }
   tex(w, h, f, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep); } return t; }
   sign(g, text, x, y, z, h, { bg = '#157a80', fg = '#fff', r = 0, glow = .5, font = '800' } = {}) {
+    const key = [text, bg, fg, glow, font].join('|'), S = this.signs ||= {}; let q = S[key]; if (!q) { // the same words on both faces of a board share their picture
     const c = document.createElement('canvas'), k = c.getContext('2d'), F = `${font} 84px "Noto Sans",system-ui,sans-serif`; k.font = F; const w = Math.ceil(k.measureText(text).width) + 90; c.width = w; c.height = 140; if (bg) { k.fillStyle = bg; k.fillRect(0, 0, w, 140); } k.font = F; k.fillStyle = fg; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillText(text, w / 2, 76);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#fff', emissiveIntensity: glow, roughness: .5, transparent: !bg, side: bg ? THREE.FrontSide : THREE.DoubleSide });
+    const t = oncePic(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; q = S[key] = { w, m: new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#fff', emissiveIntensity: glow, roughness: .5, transparent: !bg }) }; } const { w, m } = q;
     const o = new THREE.Mesh(new THREE.PlaneGeometry(h * w / 140, h), m); o.position.set(x, y, z); o.rotation.y = r; g.add(o); if (bg) { const b = new THREE.Mesh(new THREE.BoxGeometry(h * w / 140 + .08, h + .08, .06), new THREE.MeshStandardMaterial({ color: '#25262a', roughness: .5 })); b.position.z = -.04; o.add(b); } return o;
   }
   facadeMat(v) { const m = new THREE.MeshStandardMaterial({ ...facade(rnd, v), emissive: '#fff', vertexColors: true, roughness: v ? .85 : .4, metalness: v ? 0 : .15 }); if (SMALL) for (const t of [m.map, m.emissiveMap, m.normalMap]) { const c = document.createElement('canvas'); c.width = c.height = 512; c.getContext('2d').drawImage(t.image, 0, 0, 512, 512); t.image = c; } /* far walls on a small screen */ this.nightMats.push({ m, base: .95, min: 0 }); return m; }
@@ -284,7 +285,7 @@ scatter(n, g, list, small = true, cast = true) { const T = this.turns?.[n]?.filt
   // What the shadow map covers: what the lens sees near the bears, not a circle round them. Seen from a low sun the ground is foreshortened, so the
   // box is lower than wide; it stands on whole texels of a fixed grid, so shadow edges do not crawl while the view moves. A film (watched) sets its own size.
   cover() {
-    const d = this.dir, s = this.sun.shadow, c = s.camera, film = this.watched, e = this.cam.matrixWorld.elements, R = film ? c.right : 15, H = film ? R : Math.min(R, 6 + R * Math.max(.25, d.y / Math.max(.1, d.length())) * 1.25);
+    const d = this.dir, s = this.sun.shadow, c = s.camera, film = this.watched, e = this.cam.matrixWorld.elements, R = film ? c.right : 15, H = film ? R * .75 : Math.min(R * .8, 6 + R * Math.max(.25, d.y / Math.max(.1, d.length())) * 1.25);
     if (c.right !== R || c.top !== H || c.left !== -R) { c.left = -R; c.right = R; c.top = H; c.bottom = -H; c.updateProjectionMatrix(); }
     _r.set(d.z, 0, -d.x).normalize(); _u.crossVectors(d, _r).normalize(); const w = _v.copy(this.fp); if (!film) { const l = Math.hypot(e[8], e[10]) || 1; w.x -= e[8] / l * 8; w.z -= e[10] / l * 8; w.y += 1; }
     const tx = 2 * R / s.mapSize.x, ty = 2 * H / s.mapSize.y, a = w.dot(_r), b = w.dot(_u); w.addScaledVector(_r, Math.round(a / tx) * tx - a).addScaledVector(_u, Math.round(b / ty) * ty - b); this.sun.target.position.copy(w); this.sun.position.copy(w).addScaledVector(d, 70); this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld();

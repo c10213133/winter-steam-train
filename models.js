@@ -2,7 +2,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
-let t0 = 0; export const breathe = async (max = 24) => { const n = performance.now(); if (n - t0 > max) { await wait(0); t0 = performance.now(); } }; // lets the page draw and answer taps when a slice has run long enough
+let t0 = 0, soft = false; export const gently = on => { soft = on; }; /* on: beside the running menu, a few milliseconds of work between two of its pictures */ export const breathe = async (max = 24) => { const n = performance.now(); if (n - t0 > (soft ? 6 : max)) { await wait(soft ? 36 : 0); t0 = performance.now(); } }; // lets the page draw and answer taps when a slice has run long enough
 const kept = new Map(); // name -> promise of its text: files that were fetched ahead (at most four, so they do not pile up)
 const url = f => './' + f + (window.FILES?.[f] ? '?v=' + window.FILES[f] : '');
 

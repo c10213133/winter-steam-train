@@ -7,6 +7,16 @@ import './look.js'; // the haze of the place comes in through three's fog text
 // end of every material, and lamps far away or switched off cost next to nothing.
 const kept = (() => { try { return JSON.parse(localStorage.getItem('bears-trip-v1'))?.set?.q; } catch { return null; } })();
 export const TOUCH = matchMedia('(pointer:coarse)').matches, LITE = TOUCH || kept === 'low';
+// Once the graphics chip has its copy the page needs none: hundreds of MB on a phone. (A lost context starts the page anew.)
+// keep: names of attributes, or 'index', that are still read or written later (rays need position and index)
+const NIL = {}; function gone() { const k = this.array.constructor; this.array = NIL[k.name] ||= new k(0); }
+export const letGo = (g, ...keep) => { for (const k in g.attributes) if (!keep.includes(k)) g.attributes[k].onUpload(gone); if (g.index && !keep.includes('index')) g.index.onUpload(gone); return g; };
+{ const f = THREE.Mesh.prototype.raycast; THREE.Mesh.prototype.raycast = function (r, hits) { const g = this.geometry; if (g.attributes.position?.array.length !== 0 && g.index?.array.length !== 0) f.call(this, r, hits); }; } // a shape without a copy here: no ray can meet it
+export const oncePic = t => { t.onUpdate = () => { const i = t.image; if (!i) return; if (i.data) t.source.data = { width: i.width, height: i.height, depth: i.depth, data: null }; else if (i.close) i.close(); else if (i.getContext) i.width = i.height = 1; }; return t; };
+// WEAK: 1 on the lowest level (pace.js, or 'low' in the settings). Fine drawing then ends nearer to the lens, undergrowth and small things go sooner.
+// a phone with little memory: the largest pictures come at half size
+export const SPARE = TOUCH && (navigator.deviceMemory || 8) <= 4;
+export const WEAK = { value: 0 }, NEAR = { value: 1 }; export const weaken = on => { WEAK.value = on ? 1 : 0; NEAR.value = on ? 2.2 : 1; };
 export const ENV = LITE ? 64 : 128; // edge of the sky cube that lights everything
 const S = THREE.ShaderChunk, rep = (k, a, b) => { if (!S[k].includes(a)) console.error('gpu.js: three changed ' + k); S[k] = S[k].replaceAll(a, b); };
 
@@ -90,6 +100,25 @@ export async function warm(renderer, scene, camera, group, extra, target, key, d
   draw(); const tex = new Set(), free = [], none = []; for (const G of [group, ...extra]) G.traverse(o => { if (o.isInstancedMesh && !o.visible && !o.count) { none.push(o); o.visible = true; } if (o.isMesh && o.frustumCulled) { free.push(o); o.frustumCulled = false; } const m = o.material; if (m && !Array.isArray(m)) for (const k of ['map', 'normalMap', 'emissiveMap', 'bumpMap', 'roughnessMap', 'alphaMap']) if (m[k]?.isTexture && m[k].image) tex.add(m[k]); });
   let t = performance.now(); for (const q of tex) { renderer.initTexture(q); if (performance.now() - t > 12) { await sleep(0); t = performance.now(); } }
   try { draw(); } finally { for (const o of free) o.frustumCulled = true; for (const o of none) if (!o.count) o.visible = false; }
+  await send(renderer, camera, [group, ...extra], target);
+}
+// What is hidden now (the next car, other stretches of land, fine versions of things) goes to the chip here as well, about a megabyte at a time,
+// so that nothing is sent in the middle of the ride. group.userData.stock: shapes that are not in the scene yet, { name: [geometry, ...] }
+const known_ = g => g._listeners?.dispose?.length > 0; let PIN = null;
+async function send(renderer, camera, groups, target) {
+  const L = new Set(), take = g => { if (g?.attributes?.position?.count && g.attributes.position.array.length && !known_(g) && !g.userData.late) L.add(g); /* late: goes there only while it is held up, and leaves again */ };
+  for (const G of groups) G.traverse(o => { take(o.geometry); if (o.userData.stock) for (const k in o.userData.stock) o.userData.stock[k].forEach(take); }); if (!L.size) return;
+  if (!PIN) { PIN = new THREE.Scene(); PIN.m = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); PIN.m.frustumCulled = false; PIN.add(PIN.m); }
+  let n = 0; for (const g of L) {
+    const r = g.drawRange, a = r.start, b = r.count, old = renderer.getRenderTarget(), ac = renderer.autoClear; PIN.m.geometry = g; g.setDrawRange(0, 3); renderer.autoClear = false; renderer.setRenderTarget(target); try { renderer.render(PIN, camera); } finally { renderer.setRenderTarget(old); renderer.autoClear = ac; g.setDrawRange(a, b); }
+    for (const k in g.attributes) n += g.attributes[k].count * 6; if (n > 1e6) { n = 0; await sleep(0); }
+  }
+  PIN.m.geometry = undefined;
+}
+// While the menu runs: the programs of a place that will be entered soon, one at a time.
+export async function ahead(renderer, scene, camera, groups, target, go) {
+  const seen = new Set(), L = []; for (const G of groups) G.traverse(o => { const m = o.material; if (!m || Array.isArray(m) || ready.has(m)) return; const k = m.uuid + (o.isInstancedMesh ? 'i' : '') + o.receiveShadow; if (!seen.has(k)) { seen.add(k); L.push(o); } });
+  for (const o of L) { if (!go()) return; const old = renderer.getRenderTarget(), kids = o.children; renderer.setRenderTarget(target); o.children = []; try { renderer.compile(o, camera, scene); } finally { o.children = kids; renderer.setRenderTarget(old); } await sleep(40); }
 }
 // For the very first picture: only the programs of what the camera sees now, a few at a time, so the menu comes early and the loading
 // screen stays alive. The rest of the place follows in warm(), behind the first fade.

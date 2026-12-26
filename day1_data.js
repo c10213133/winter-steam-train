@@ -9,7 +9,7 @@ export const LEVEL = {
     { id: 'seat', zone: 'ride', at: T(11, 5), task: 'Find your seat in car 3', hint: 'Walk through the red car and the green car to the teal one', target: 'seat', prompt: 'Sit by the window' },
     { id: 'shop', zone: 'ride', at: T(11, 30), task: 'Shop at the counter in car 2', hint: 'Things that are only sold on this train', target: 'shop', prompt: 'Look at the goods' },
     { id: 'grill', zone: 'ride', at: T(11, 45), task: 'Grill the squid on the stove', hint: 'The round iron stove in car 3', target: 'stove', prompt: 'Grill the squid' },
-    { id: 'deer', zone: 'ride', at: T(12), task: 'Photograph the deer beside the train', hint: 'Left side, they run along with us. {photo}', photo: 'deer', done: 'Middle Bear: "He is racing us. He is winning!"' },
+    { id: 'deer', zone: 'ride', at: T(12), task: 'Photograph the deer beside the train', hint: 'They run along with us, outside the windows. {photo}', photo: 'deer', done: 'Middle Bear: "He is racing us. He is winning!"' },
     { id: 'crane', zone: 'ride', at: T(12, 8), task: 'See the cranes at Kayanuma', hint: 'Go to the big window at the very front of car 1', photo: 'crane', done: 'Big Bear: "Shh. They are dancing."' },
     { id: 'off', zone: 'shibecha', at: T(12, 35), task: 'Meet the station master', hint: 'He waits in front of the station house', target: 'master' },
     { id: 'pose', zone: 'shibecha', task: 'Say goodbye to the engine', hint: 'Right at the front of the train', target: 'front', prompt: 'One last picture' },

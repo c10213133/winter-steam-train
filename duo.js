@@ -4,9 +4,10 @@ import * as THREE from 'three';
 // Together: when nobody touches the controls they lift, share, lean or dance. The player's bear never leaves its place, any input ends it at once.
 const V3 = THREE.Vector3, PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, smooth = k => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k, ramp = (t, a, b) => smooth(clamp((t - a) / (b - a), 0, 1));
 const set = (o, x, y, z, w) => { const r = o.rotation; r.x += (x - r.x) * w; r.y += (y - r.y) * w; r.z += (z - r.z) * w; };
-const LONG = { lift: 7.5, snack: 7, lean: 60, dance: 60 };
+const LONG = { tug: 6.4, lift: 7.5, snack: 7, lean: 60, dance: 60 };
 
 export function installDuo({ scene, big, cub, free, play }) {
+  const CREAM = new THREE.Color('#f7f1e6'), DOUGH = new THREE.Color('#e3d5bd'), MEAT = new THREE.Color('#8a5638');
   // ---- drops: one draw call, their flight is worked out in the shader ----
   const N = 240, g = new THREE.BufferGeometry(), at = new THREE.BufferAttribute(new Float32Array(N * 3), 3), vel = new THREE.BufferAttribute(new Float32Array(N * 3), 3), info = new THREE.BufferAttribute(new Float32Array(N * 3).fill(-99), 3), U = { t: { value: 0 }, h: { value: 600 } };
   for (const [k, a] of [['position', at], ['vel', vel], ['info', info]]) { a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
@@ -22,15 +23,18 @@ export function installDuo({ scene, big, cub, free, play }) {
   }
   const soak = (v = 1) => { for (const b of [big, cub]) { b.wet = Math.max(b.wet, v); b.due = true; b.wait = b === big ? .7 : 1.15; } };
 
-  // ---- the snack: a slice of melon, one draw call each ----
-  const slice = r => { const q = new THREE.CylinderGeometry(r, r, r * .24, 18, 1, false, PI / 2, PI).toNonIndexed(), n = q.attributes.position, c = new Float32Array(n.count * 3), k = new THREE.Color(); q.deleteAttribute('uv'); for (let i = 0; i < n.count; i++) { const rim = Math.hypot(n.getX(i), n.getZ(i)) > r * .9; k.set(rim ? '#3f8f45' : '#f0533f'); c.set([k.r, k.g, k.b], i * 3); } q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q.rotateX(PI / 2); };
-  const fruit = new THREE.MeshLambertMaterial({ vertexColors: true }), S = [.21, .155, .10].map(r => { const m = new THREE.Mesh(slice(r), fruit); m.visible = false; m.layers.set(1); m.userData.live = true; scene.add(m); return m; });
+  // ---- the snack: a steamed bun with meat, broken in two, warm from the kiosk. One draw call each ----
+  const bun = (r, half) => { // half: -1, 1 one side of it with the filling, 0 all of it
+    const q = new THREE.SphereGeometry(r, 22, 14).toNonIndexed(), p = q.attributes.position, c = new Float32Array(p.count * 3), k = new THREE.Color(); q.deleteAttribute('uv'); for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const top = Math.max(0, y / r), a = Math.atan2(z, x), pl = Math.pow(top, 3) * (1 - Math.pow(top, 14)) * Math.sin(a * 11 + top * 2.6) * .06; k.copy(CREAM).lerp(DOUGH, clamp(Math.pow(top, 6) * .7 - pl * 5 + Math.max(0, -y / r) * .5, 0, 1)); y = y < -r * .45 ? -r * .45 : y * (.86 + pl); x *= 1 + pl * .4; z *= 1 + pl * .4;
+      if (half && x * half < 0) { const e = Math.hypot(y - r * .12, z) / r; k.copy(e < .52 ? MEAT : CREAM).multiplyScalar(e < .52 ? .82 + .36 * Math.abs(Math.sin(y * 190 + z * 260)) : 1); x = half * r * .03 * Math.sin(y * 70 + z * 90); } p.setXYZ(i, x, y, z); k.toArray(c, i * 3); } q.setAttribute('color', new THREE.BufferAttribute(c, 3)); if (half < 0) q.rotateY(PI); q.computeVertexNormals(); return q; };
+  const fruit = new THREE.MeshLambertMaterial({ vertexColors: true }), S = [[.125, 0], [.125, -1], [.105, 1]].map(([r, h]) => { const m = new THREE.Mesh(bun(r, h), fruit); m.visible = false; m.layers.set(1); m.userData.live = true; scene.add(m); return m; });
   const hide = () => { for (const m of S) m.visible = false; };
 
   let kind = null, k = 0, w = 0, wait = 5, lead = null, follow = null, tx = 0, tz = 0, ty = 0, yaw = 0, come = 0, turnN = 0, up = 0; const way = [0, 0, 0], AT = new V3(), rest = {};
   const begin = (what, act, fol, at) => { // where the other bear has to stand, seen from the player's bear
-    const a = act.l; yaw = at ? Math.atan2(at.x, at.z) : act.root.rotation.y; let f = 0, r = 0; const B = act === big; if (what === 'lift') f = B ? .62 : -.62; else r = what === 'lean' ? (B ? .74 : -.74) : what === 'dance' ? .94 : .88; /* side by side as the camera sees them */
+    const a = act.l; yaw = at ? Math.atan2(at.x, at.z) : act.root.rotation.y; let f = 0, r = 0; const B = act === big; if (what === 'lift' && big.roof < 2.6) what = 'tug'; /* no room over his head in a railway car: she pulls at his arm and shows him */ if (what === 'lift') f = B ? .62 : -.62; else if (what === 'tug') r = B ? .52 : -.52; else r = what === 'lean' ? (B ? .74 : -.74) : what === 'dance' ? .94 : .88; /* side by side as the camera sees them */
     for (const s of what === 'lift' ? [1] : [1, -1]) { const x = a.x + Math.sin(yaw) * f - Math.cos(yaw) * r * s, z = a.z + Math.cos(yaw) * f + Math.sin(yaw) * r * s; if (!free(x, z, a.y)) continue; tx = x; tz = z; kind = what; k = 0; w = 0; come = 1.6; lead = act; follow = fol; ty = s; if (what === 'dance') yaw = Math.atan2(x - a.x, z - a.z); act.yaw = yaw; act.job = fol.job = 0; act.jw = fol.jw = 0; return true; }
+    if (what === 'snack') for (const s of [-1, 1]) { const x = a.x + Math.sin(yaw) * .84 * s, z = a.z + Math.cos(yaw) * .84 * s; if (!free(x, z, a.y)) continue; tx = x; tz = z; kind = what; k = w = 0; come = 1.6; lead = act; follow = fol; ty = 1; act.yaw = yaw; act.job = fol.job = act.jw = fol.jw = 0; return true; } /* in the aisle: one behind the other, then face to face */
     return false;
   };
   const end = now => { if (!kind) return; if (kind === 'lift' && up > .15) { cub.l.y += up; cub.vel.y = 0; cub.ground = false; } hide(); up = 0; kind = null; wait = now ? 6 + Math.random() * 3 : 9 + Math.random() * 6; big.pair = cub.pair = null; };
@@ -48,6 +52,10 @@ export function installDuo({ scene, big, cub, free, play }) {
   const show = (b, x, y, z, w) => { const p = b.root.position; p.x += (x - p.x) * w; p.y += (y - p.y) * w; p.z += (z - p.z) * w; };
   const sit = (b, w) => { b.rig.position.y -= .37 * b.scale * w; set(b.p.legL, -1.46, .24, .02, w); set(b.p.legR, -1.46, -.24, -.02, w); };
   const POSE = {
+    tug(t, k, w) { // look! There! He bends down to her, looks along her paw, and leaves his arm round her
+      face(big, yaw); face(cub, yaw); const h = ty, d = h > 0 ? 1 : -1, near = d > 0 ? A.armR : A.armL, inn = d > 0 ? C.armL : C.armR, outer = d > 0 ? C.armR : C.armL, a = ramp(k, .1, .5) * (1 - ramp(k, 2.0, 2.4)), pull = Math.max(0, Math.sin(k * 8.5)) * a, pt = ramp(k, 1.4, 1.9) * (1 - ramp(k, 4.6, 5.1)), bend = ramp(k, 1.7, 2.4) * (1 - ramp(k, 5.6, 6.2)), arm = ramp(k, 2.4, 3.0);
+      set(near, -.10 - .30 * pull, 0, -d * (.36 + .10 * pull), a * w); set(near, .20, 0, -d * .62, arm * w); big.rig.rotation.z += d * (.05 * a + .09 * pull + .10 * bend) * w; big.rig.rotation.x += .20 * bend * w; set(A.head, mix(.28, -.02, bend), -d * .75 * a * (1 - bend) - d * .10 * bend, d * .12 * bend, w); cub.rig.rotation.z += d * .16 * pull * w; cub.rig.position.y += .06 * pull * c * w; set(inn, -1.7 - .25 * pull, 0, d * .35, a * w); set(outer, -1.55, 0, -d * .22, pt * w); set(C.head, mix(-.42, -.06, Math.max(pt, bend)), d * .55 * a * (1 - pt), -d * .10 * bend, w); cub.rig.rotation.z -= d * .10 * arm * w; if (k > .3 && k < .34) play('growl', 2);
+    },
     lift(t, k, w) { // bend down, up over the head, look round, down again
       face(big, yaw); face(cub, yaw); const u = ramp(k, .9, 1.7) * (1 - ramp(k, 6, 6.8)), bend = ramp(k, .25, .7) * (1 - ramp(k, .9, 1.5)) + ramp(k, 6, 6.6) * (1 - ramp(k, 6.8, 7.3)), g = w * Math.max(bend, u), sw = Math.sin(t * 1.5) * u, P = big.root.position, sy = Math.sin(yaw), cy = Math.cos(yaw);
       const a = mix(-.75, -2.62, u); set(A.armL, a, 0, -.16, g); set(A.armR, a, 0, .16, g); big.rig.rotation.x += (.42 * bend - .07 * u) * w; big.rig.position.y -= .10 * s * bend * w; set(A.head, mix(.35, -.42, u), sw * .1, 0, g); big.rig.rotation.z += sw * .035 * w;

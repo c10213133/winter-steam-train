@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oncePic, SPARE, WEAK } from './gpu.js';
 // People. build_people.py makes the pieces (bodies in their clothes, heads, hair), people.json carries them, each in three versions.
 // All people of a place are one mesh: every corner knows its two joints and the row of its person in a small texture that holds the
 // joints and the six colours. Two draw calls in all: the picture and the shadow. Cloth patterns are drawn in the pixel program, so they
@@ -16,7 +17,7 @@ export function openPeople(s) {
 // the painted skins of all heads in one picture, four by four
 const skins = { value: null };
 function skin(b64) { const T = skins.value = new THREE.DataTexture(new Uint8Array([190, 140, 110, 255]), 1, 1); T.needsUpdate = true; const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < u8.length; i++) u8[i] = bin.charCodeAt(i); const blob = new Blob([u8], { type: 'image/webp' });
-  const done = img => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; skins.value = t; }, old = () => { const i = new Image(); i.onload = () => { done(i); URL.revokeObjectURL(i.src); }; i.src = URL.createObjectURL(blob); }; if (window.createImageBitmap) createImageBitmap(blob).then(done).catch(old); else old(); }
+  const done = img => { const t = oncePic(new THREE.Texture(img)); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; skins.value = t; }, old = () => { const i = new Image(); i.onload = () => { done(i); URL.revokeObjectURL(i.src); }; i.src = URL.createObjectURL(blob); }; if (window.createImageBitmap) createImageBitmap(blob, SPARE ? { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: 'high' } : {}).then(done).catch(old); else old(); }
 const M = [16384, 16384, 16384, 256, 256, 256, 256, 256, 16, 64, 4096, 4096, 256, 64, 64, 4096, 4096], K = 17;
 // text -> corners ready to be copied: P place, N normal, C paint and slot, B joints, weight and swing, U place on the cloth (mm), kind and row, T place in the picture of the skins
 function unpack(d, at, n, ni) {
@@ -108,7 +109,7 @@ export class Crowd {
   sync(people, cam, focus) {
     if (!people.length || !DATA) return; const L = this.list ||= []; let n = 0; cam.updateMatrixWorld(); _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const ox = Math.round(focus.x), oy = Math.round(focus.y), oz = Math.round(focus.z), zoom = 1 / Math.tan(cam.fov * Math.PI / 360) / 1.9;
     for (const p of people) { if (!p.root.visible || p.shown === false || p.aside) { p.lod = -1; continue; } const e = p.root.matrixWorld.elements; _s.center.set(e[12], e[13] + .85, e[14]); _s.radius = 1.7; const d = _s.center.distanceTo(cam.position) / zoom, sees = _f.intersectsSphere(_s), casts = p.flat ? false : this.cast ? this.cast(e[12] - focus.x, e[13] + .85 - focus.y, e[14] - focus.z, 1) : d < 22; if (!sees && !casts) { p.lod = -1; continue; } p.dist = d; p.sees = sees; p.casts = casts; L[n++] = p; } L.length = n; L.sort((a, b) => a.dist - b.dist);
-    if (!this.sets) this.build(60000); this.u.uFill.value = this.thrift ? .42 : .07; const thrift = this.lite && this.thrift || 1, near = (this.lite ? 3.3 : 5) * thrift, mid = (this.lite ? 7.5 : 14) * thrift; let h = 0; // a version is kept a little longer than it is taken, so nobody flickers between two
+    if (!this.sets) this.build(60000); this.u.uFill.value = this.thrift ? .42 : .07; const thrift = (this.lite && this.thrift || 1) * (WEAK.value ? .7 : 1), near = (this.lite ? 3.3 : 5) * thrift, mid = (this.lite ? 7.5 : 14) * thrift; let h = 0; // a version is kept a little longer than it is taken, so nobody flickers between two
     if (this.rows.size + n > CAP) { for (const p of this.rows.keys()) if (!L.includes(p)) { this.build(this.room - HERO * this.heroes); break; } } // new place: start again
     for (let i = 0; i < n; i++) { const p = L[i], o = p.lod ?? -1; let l = this.force != null ? this.force : p.sees ? (h < (thrift < 1 ? 1 : this.heroes) && p.dist < near * (o === 0 ? 1.12 : 1) ? 0 : p.dist < mid * (o >= 0 && o < 2 ? 1.1 : 1) ? 1 : 2) : 3; if (l === 0) h++; p.lod = l; if (!this.rows.has(p)) { if (this.rows.size >= CAP) { p.lod = -1; continue; } this.rows.set(p, this.rows.size); } }
     if (this.force == null) warm: for (let i = 0; i < n && L[i].dist < near * 2.2; i++) if (L[i].sees && L[i].lod) for (const { q } of L[i].parts) if (q[0] && !q[0].ready()) { q[0].get(); break warm; } // one piece a frame for whoever comes closer

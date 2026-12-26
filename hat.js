@@ -6,6 +6,9 @@ function round(n, m, f, name, colour, rough = .95) {
   const P = [], I = [], v = [0, 0, 0]; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) P.push(...f(j / m, i / n * PI2)); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const N = g.attributes.normal; // one normal on both sides of the seam
   for (let j = 0; j <= m; j++) { const a = j * (n + 1), b = a + n; v[0] = N.getX(a) + N.getX(b); v[1] = N.getY(a) + N.getY(b); v[2] = N.getZ(a) + N.getZ(b); const l = Math.hypot(...v) || 1; for (const q of [a, b]) N.setXYZ(q, v[0] / l, v[1] / l, v[2] / l); }
+  if (name !== 'fur') { // for a few steps away: every second corner round the crown, with the light of the fine knit
+    const si = n > m * 5 ? 1 : 2, sj = 1, nn = n / si, mm = m / sj, L = new THREE.BufferGeometry(), Q = [], M = [], K = []; for (let j = 0; j <= mm; j++) for (let i = 0; i <= nn; i++) { const a = j * sj * (n + 1) + i * si; Q.push(P[a * 3], P[a * 3 + 1], P[a * 3 + 2]); M.push(N.getX(a), N.getY(a), N.getZ(a)); } for (let j = 0; j < mm; j++) for (let i = 0; i < nn; i++) { const a = j * (nn + 1) + i, b = a + nn + 1; K.push(a, b, a + 1, a + 1, b, b + 1); }
+    L.setAttribute('position', new THREE.Float32BufferAttribute(Q, 3)); L.setAttribute('normal', new THREE.Float32BufferAttribute(M, 3)); L.setIndex(K); g.userData.lite = L; }
   return new THREE.Mesh(name === 'fur' ? white(g) : g, new THREE.MeshStandardMaterial({ name, color: colour, roughness: rough, vertexColors: name === 'fur' }));
 }
 const white = g => { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(1.0); for (let i = 0; i < n * 3; i += 3) { c[i + 1] = .985; c[i + 2] = .955; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };

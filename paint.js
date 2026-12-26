@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RIM, AIRDEF, SURF, SURF_V, SURF_F, SKINDS, AIR, LAMP, surfOf } from './look.js';
+import { RIM, AIRDEF, SURF, SURF_V, SURF_F, SKINDS, AIR, LAMP, PLACE, surfOf } from './look.js';
 // Hand-painted surface look: every material gets brush strokes, cracks or grain in object space,
 // warm highlights and cool shadows, plus matching relief so the strokes also catch real light.
 export const paintU = { hi: { value: 1 }, night: { value: 0 }, at: { value: null }, air: { value: AIR }, lamp: { value: LAMP } };
@@ -7,7 +7,7 @@ const HEAD = `
 uniform float uPHi; varying vec3 vPp; varying vec3 vPn;
 float p3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 uniform sampler2DArray uAt;
-float pn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);vec2 r=textureLod(uAt,vec3((i.xy+f.xy+vec2(37.,239.)*i.z+.5)/512.,15.),0.).rg;return mix(r.x,r.y,f.z);} // one read of the shared noise picture; its second channel is the next slice
+float pn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);vec2 r=textureLod(uAt,vec3((i.xy+f.xy+vec2(37.,239.)*i.z+.5)/512.,${PLACE[15]}.),0.).rg;return mix(r.x,r.y,f.z);} // one read of the shared noise picture; its second channel is the next slice
 float gPx=0.,gA=1.;float pz(vec3 x,float f){return mix(pn(x),.5,smoothstep(.30,.85,f*gPx));} // f: how many grains to a unit of q. Grains smaller than a pixel turn into their mean
 float pf(vec3 p){float s=pn(p)*.58+pn(p*2.3+5.)*.28;return s+(uPHi>.5?pn(p*5.1+9.)*.14:.07);}
 vec3 pbump(vec3 pos,vec3 n,float h,float k){vec3 sx=dFdx(pos),sy=dFdy(pos),r1=cross(sy,n),r2=cross(n,sx);float d=dot(sx,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2)*k;vec3 v=abs(d)*n-g;float l=dot(v,v);return l>1e-20?v*inversesqrt(l):n;}
@@ -33,7 +33,7 @@ const FAR = 'float far=smoothstep(.12,.9,length(fwidth(q))*2.);gH=mix(gH,.5,far)
 const known = u => { u.uPHi = paintU.hi; u.uAt = paintU.at; u.uAir = paintU.air; u.uLamp = paintU.lamp; };
 // Every surface kind is the same program: which picture, how large and how strong are numbers of the material
 function surface(m, kind, s, k) {
-  const q = surfOf(kind, s), uPs = { value: new THREE.Vector4(q.layer, q.scale, k, q.i) }, uPa = { value: new THREE.Vector4(...q.pa) }, uPc = { value: new THREE.Vector3(...q.ac) };
+  const q = surfOf(kind, s); if (!q.kept) console.error('look.js: the picture for ' + kind + ' is not kept, see KEEP'); const uPs = { value: new THREE.Vector4(q.layer, q.scale, k, q.i) }, uPa = { value: new THREE.Vector4(...q.pa) }, uPc = { value: new THREE.Vector3(...q.ac) };
   m.onBeforeCompile = sh => {
     known(sh.uniforms); sh.uniforms.uPs = uPs; sh.uniforms.uPa = uPa; sh.uniforms.uPc = uPc;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aPp;attribute vec4 aPn;varying vec3 vPp;varying vec3 vPn;uniform vec4 uPs;flat varying float vAx;' + SURF_V).replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp=position;vPp=mix(aPp.xyz,position,aPp.w);vPn=mix(aPn.xyz,normal,aPp.w);vec3 sq_;float ax_;surfV(vPp,vPn,aPp.w,aPp.w>.5?.5:aPn.w*.5+.5,uPs.x,uPs.y,sq_,ax_);vSq=sq_;vAx=ax_;').replace('varying vec4 vEd;', 'varying vec4 vEd;varying vec3 vSq;');
@@ -81,7 +81,7 @@ export function paintMix(m, kinds, o = {}) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aK;attribute vec2 aM;varying vec3 vPp;varying vec3 vPn;varying vec4 vK;varying vec2 vM;' + (o.glow ? 'attribute vec3 aE;varying vec3 vE;' : '') + (o.head || '')).replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp=position;vPn=normal;vK=aK;vM=aM;' + (o.glow ? 'vE=aE;' : '') + (o.begin || '')).replace('#include <color_vertex>', '#include <color_vertex>\n' + (o.colour || '')).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + (o.normal || ''));
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + AIRDEF + RIM + 'varying vec4 vK;varying vec2 vM;' + (o.glow ? 'varying vec3 vE;' : '') + (P.length ? `uniform vec2 uPq[${P.length}];uniform vec3 uPd[${P.length}];` : ''))
       .replace('#include <color_fragment>', `#include <color_fragment>
-        gH=.5;gT=vec3(1.);vec3 dX_=dFdx(vPp),dY_=dFdy(vPp);{vec3 d_=max(abs(dX_),abs(dY_))*vK.y;gPx=max(d_.x,max(d_.y,d_.z));}${pre}if(vK.x>.5){vec3 q=vPp*vK.y;float l_=-1.,a_=1.,s_=1.;vec3 c_=vec3(.4,.36,.42);${kinds.map((k, i) => `if(vK.x<${i + 1}.5){${SURF[k] ? `l_=${surfOf(k).layer}.;q*=s_=${SURF[k][1].toFixed(2)};a_=${SURF[k][2][0].toFixed(2)};` : KIND[k]}}`).join('else ')}
+        gH=.5;gT=vec3(1.);vec3 dX_=dFdx(vPp),dY_=dFdy(vPp);{vec3 d_=max(abs(dX_),abs(dY_))*vK.y;gPx=max(d_.x,max(d_.y,d_.z));}${pre}if(vK.x>.5){vec3 q=vPp*vK.y;float l_=-1.,a_=1.,s_=1.;vec3 c_=vec3(.4,.36,.42);${kinds.map((k, i) => `if(vK.x<${i + 1}.5){${SURF[k] ? `l_=${surfOf(k).place}.;q*=s_=${SURF[k][1].toFixed(2)};a_=${SURF[k][2][0].toFixed(2)};` : KIND[k]}}`).join('else ')}
         if(l_>-.5){vec3 n_=abs(vPn);bool nx_=n_.x>max(n_.y,n_.z),ny_=n_.y>n_.z;vec2 u_=nx_?q.zy:ny_?q.xz:q.xy;vec3 X_=dX_*vK.y*s_,Y_=dY_*vK.y*s_;vec2 ux_=nx_?X_.zy:ny_?X_.xz:X_.xy,uy_=nx_?Y_.zy:ny_?Y_.xz:Y_.xy;float lo_=clamp(log2(max(length(ux_),length(uy_))*512.),0.,6.);vec4 t_=textureLod(uAt,vec3(u_,l_),lo_);gH=.5+(t_.r-.5)*a_-t_.b*.1;
         gD=vec2(textureLod(uAt,vec3(u_+ux_,l_),lo_).r,textureLod(uAt,vec3(u_+uy_,l_),lo_).r)-t_.r;gD*=a_;/* the slope from one pixel to the next, not from block to block */gT=mix(vec3(.88,.94,1.06),vec3(1.12,1.03,.90),t_.g);diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.60,.64,.80),min(diffuseColor.rgb*vec3(1.30,1.22,1.06)+.012,vec3(1.)),smoothstep(.0,1.,gH))*gT;}else{${FAR}}}${CUT}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=uAir[3].rgb*(rim_(normal,-vViewPosition)*.5);' + (o.glow ? '\ntotalEmissiveRadiance+=vE;' : ''))

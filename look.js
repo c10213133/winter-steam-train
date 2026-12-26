@@ -5,6 +5,10 @@ import * as THREE from 'three';
 // Each picture: r = light and dark of the strokes (.5 = no change), g = hue (cool .. warm), b = accent (cracks, gaps, threads), a = where edges chip and dirt sits
 export const LAYERS = ['macro', 'stone', 'plaster', 'wood', 'metal', 'roof', 'leaf', 'cloth', 'foil', 'mosaic', 'textile', 'earth', 'brick', 'thatch', 'concrete', 'noise', 'paving', 'planks', 'tiles', 'grass', 'porcelain', 'glazed', 'gilt'];
 export const LAYER = Object.fromEntries(LAYERS.map((k, i) => [k, i]));
+// Only the pictures that this trip uses are painted and kept (1.4 MB each). A new material of another kind: add the name of its picture here. PLACE: number of a picture -> where it lies.
+const KEEP = ['macro', 'stone', 'plaster', 'wood', 'metal', 'leaf', 'cloth', 'concrete', 'noise', 'planks', 'porcelain'];
+export const PLACE = LAYERS.map(k => Math.max(0, KEEP.indexOf(KEEP.includes(k) ? k : 'plaster')));
+const AL_ = `const float AL_[${LAYERS.length}]=float[${LAYERS.length}](${PLACE.map(v => v + '.').join()});`;
 const PAINTER = `precision highp float;varying vec2 u;uniform float K;
 float h1(vec2 p,float s){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)+s*.3171);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec4 h4(vec2 p,float s){vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.1030,.0973,.1099)+s*.2137);q+=dot(q,q.wzxy+33.33);return fract((q.xxyz+q.yzzw)*q.zywx);}
@@ -94,10 +98,10 @@ void main(){vec2 p=u;float R=.5,G=.5,B=0.,A=fb(p,vec2(6.),71.);
  else {vec2 q=gild(p);float hx=gild(p+vec2(.004,.0)).x-gild(p-vec2(.004,.0)).x,hy=gild(p+vec2(.0,.004)).x-gild(p-vec2(.0,.004)).x;b=dabs(p,vec2(15.),252.,.6,3.,vec2(.9,.42));R=.52+clamp(hy*-.42+hx*.24,-.40,.46)+(b.x-.5)*.16-q.y*.10;G=.5+(b.y-.5)*.6;B=q.y*.92;A=.5;}
  gl_FragColor=clamp(vec4(R,G,B,A),0.,1.);}`;
 let AT = null;
-export function atlas(renderer, fine) { // 23 pictures of 512 x 512 in one texture, 32 MB with their smaller copies
-  if (AT) return AT.texture; const n = LAYERS.length, rt = AT = new THREE.WebGLArrayRenderTarget(512, 512, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+export function atlas(renderer, fine) { // pictures of 512 x 512 in one texture
+  if (AT) return AT.texture; const n = KEEP.length, rt = AT = new THREE.WebGLArrayRenderTarget(512, 512, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
   const m = new THREE.ShaderMaterial({ uniforms: { K: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: PAINTER, depthTest: false, depthWrite: false, toneMapped: false }), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), c = new THREE.Camera(), old = renderer.getRenderTarget(), ac = renderer.autoClear, sh = renderer.shadowMap.autoUpdate; q.frustumCulled = false; renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
-  rt.texture.anisotropy = 4; for (let i = 0; i < n; i++) { m.uniforms.K.value = i; rt.texture.generateMipmaps = i === 0 || i === n - 1; renderer.setRenderTarget(rt, i); renderer.render(q, c); }
+  rt.texture.anisotropy = 4; for (let i = 0; i < n; i++) { m.uniforms.K.value = LAYER[KEEP[i]]; rt.texture.generateMipmaps = i === 0 || i === n - 1; renderer.setRenderTarget(rt, i); renderer.render(q, c); }
   renderer.setRenderTarget(old); renderer.autoClear = ac; renderer.shadowMap.autoUpdate = sh; m.dispose(); q.geometry.dispose(); return rt.texture;
 }
 
@@ -114,7 +118,7 @@ export const SURF = {
   plain: ['concrete', .5, [.42, .6, .5, .45], [.80, .76, .76]], skin: ['plaster', .45, [.32, .45, 0, .2], [.88, .84, .82]] };
 export const SKINDS = Object.keys(SURF), LAMP = new Float32Array(52), AIR = new Float32Array(40); // one block of numbers for the whole place, see mood()
 const num = a => a.map(v => v.toFixed(3)).join(',');
-export const surfOf = (kind, s = 1) => { const q = SURF[kind]; return q && { layer: LAYER[q[0]], scale: q[1] * s, pa: q[2], ac: q[3], i: SKINDS.indexOf(kind) }; };
+export const surfOf = (kind, s = 1) => { const q = SURF[kind]; return q && { layer: LAYER[q[0]], scale: q[1] * s, pa: q[2], ac: q[3], i: SKINDS.indexOf(kind), place: PLACE[LAYER[q[0]]], kept: KEEP.includes(q[0]) }; };
 export const SURF_V = `attribute vec4 aEd;varying vec4 vEd;varying vec4 vWq;varying vec3 vTn;
 #ifndef AIR_
 #define AIR_
@@ -138,12 +142,12 @@ export const SURF_F = `varying vec4 vEd;varying vec4 vWq;varying vec3 vTn;
 #define AIR_
 uniform vec4 uAir[10];
 #endif
-
+${AL_}
 vec2 surfUv(vec3 q,float axis){float a=mod(axis,4.);vec2 u=a<.5?q.zy:a<1.5?q.xz:q.xy;return axis>3.5?u.yx:u;}
 vec3 china(float g){return g<.35?mix(vec3(.14,.56,.36),vec3(.13,.32,.84),smoothstep(.10,.18,g)):g<.62?mix(vec3(.13,.32,.84),vec3(1.08,1.04,.95),smoothstep(.35,.42,g)):mix(mix(vec3(1.08,1.04,.95),vec3(1.04,.36,.46),smoothstep(.62,.68,g)),vec3(1.12,.80,.24),smoothstep(.80,.90,g));}
 float gW;vec3 gS;uniform vec4 uLamp[13];
 float surf(inout vec3 c,vec3 q,float l,float axis,vec4 pa,vec3 ac){
-bool top=abs(vWq.w)>.72;bool po=l==20.;float di=length(vViewPosition);vec2 u=surfUv(q,axis);vec4 t=texture(uAt,vec3(u,l)),m=po?textureLod(uAt,vec3(u*.25+.37,l),clamp(log2(di*.07),1.5,7.)):textureLod(uAt,vec3((top?vWq.xz:vec2(vWq.x+vWq.z,vWq.y))*.077,0.),2.);float gl=0.; // porcelain: the second read is the same picture four times as large, for the view from far away
+bool top=abs(vWq.w)>.72;bool po=l==20.;float di=length(vViewPosition);vec2 u=surfUv(q,axis);float al=AL_[int(l+.5)];vec4 t=texture(uAt,vec3(u,al)),m=po?textureLod(uAt,vec3(u*.25+.37,al),clamp(log2(di*.07),1.5,7.)):textureLod(uAt,vec3((top?vWq.xz:vec2(vWq.x+vWq.z,vWq.y))*.077,0.),2.);float gl=0.; // porcelain: the second read is the same picture four times as large, for the view from far away
  if(pa.y==0.){float k=max(c.r,max(c.g,c.b))*.88+.05;c=mix(c,mix(china(t.g),vec3(1.12,.86,.36),t.a*ac.y)*k,t.b*ac.x);if(po){c=mix(c,china(m.g)*k,m.b*.38*smoothstep(8.,40.,di));m=vec4(.5+(m.r-.5)*.9,.5,0.,0.);gl=t.b*ac.z;}t.g=.5;}else c*=mix(vec3(1.),ac,t.b);
  c*=vTn;float v=(t.r-.5)*pa.x+(m.r-.5)*.27;c=mix(c*vec3(.50,.51,.62),min(c*vec3(1.46,1.36,1.16)+.010,vec3(1.)),smoothstep(-.62,.62,v));
  c*=mix(vec3(.87,.94,1.06),vec3(1.13,1.02,.86),clamp(.5+(t.g-.5)*pa.y+(m.g-.5)*.6,0.,1.));

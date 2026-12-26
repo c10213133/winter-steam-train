@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LITE, ENV } from './gpu.js';
+import { LITE, ENV, letGo } from './gpu.js';
 import { thin, join } from './many.js';
 import { woolHat } from './hat.js';
 import { paint, paintByName, paintMix, KINDS } from './paint.js';
@@ -11,11 +11,57 @@ import { seated, unseat } from './sit.js';
 const JN = 16, JOINT = { head: `uniform mat4 uJ[${JN}];attribute float aJ;`, normal: 'objectNormal=mat3(joint_(aJ))*objectNormal;', begin: 'transformed=(joint_(aJ)*vec4(transformed,1.)).xyz;' }; // 10.4: a corner that belongs to joint 10 for six tenths and to joint 11 for the rest (the knees)
 JOINT.head += 'mat4 joint_(float a){int i=int(a+.004);float f=a-float(i);return f<.004?uJ[i]:uJ[i]*(1.-f)+uJ[i+1]*f;}';
 const _inv = new THREE.Matrix4();
+// ---- only the side that the lens can see ----
+// A coat is drawn up to 18 times, and more than half of each layer lies on the far side of the bear or, close to the lens, outside the picture.
+// For every joint the triangles that can be seen are kept in a list; it is made anew when the lens has moved so far round that joint
+// that a triangle could turn into view (each one is let in a little earlier than needed, so nothing is ever missing).
+const EASE = .11;
+class Side {
+  constructor(g, soft, calm, own = g.index.array) { // calm: how quiet each joint is (0 body, 1 head, more: what swings): the quiet ones stand first in the list, so that a step writes only its end anew. // soft: hair stands along the normals of the corners. own: the triangles to choose from; what the index of g holds before them (g.userData.ahead) stays
+    const P = g.attributes.position.array, N = g.attributes.normal.array, A = g.attributes.aJ.array, n = own.length / 3, K = new Uint16Array(n), ord = Array.from({ length: n }, (_, t) => { let lo = 99, two = 0; for (let k = 0; k < 3; k++) { const a = A[own[t * 3 + k]], i = Math.floor(a + .004); if (a - i >= .004 || lo < 99 && i !== lo) two = 1; lo = Math.min(lo, i); } K[t] = lo * 2 + two; return t; }).sort((a, b) => calm[K[a] >> 1] - calm[K[b] >> 1] || K[a] - K[b] || a - b);
+    this.T = new Uint16Array(n * 3); this.F = new Float32Array(n * 8); this.pick = new Uint16Array(n * 3); this.G = []; this.at = g.userData.ahead || 0; this.g = g; this.on = false; this.n = 0; this.soft = soft;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), m = new THREE.Vector3(), u = new THREE.Vector3(); let G = null;
+    ord.forEach((t, o) => { const i = own[t * 3], j = own[t * 3 + 1], k = own[t * 3 + 2]; this.T.set([i, j, k], o * 3); a.fromArray(P, i * 3); b.fromArray(P, j * 3); c.fromArray(P, k * 3); m.copy(a).add(b).add(c).divideScalar(3); const r = Math.max(m.distanceTo(a), m.distanceTo(b), m.distanceTo(c)); b.sub(a); c.sub(a); u.crossVectors(b, c); const flat = u.length() < 1e-12; u.normalize(); let lean = 0; for (const q of [i, j, k]) lean = Math.max(lean, u.distanceTo(a.fromArray(N, q * 3)));
+      this.F.set([m.x, m.y, m.z, u.x, u.y, u.z, flat ? 9 : soft ? Math.min(1, lean + .10) : .01, r + (soft ? .1 : .01)], o * 8); if (!G || G.key !== K[t]) this.G.push(G = { key: K[t], j: K[t] >> 1, two: K[t] & 1, from: o, to: o, n: 0, x: m.x, y: m.y, z: m.z, r: 0, e: new Float64Array(6).fill(1e9), p: new Float64Array(16).fill(1e9), clip: false, gone: false }); G.to = o + 1; });
+    for (const q of this.G) { q.x = q.y = q.z = 0; for (let t = q.from; t < q.to; t++) { q.x += this.F[t * 8]; q.y += this.F[t * 8 + 1]; q.z += this.F[t * 8 + 2]; } const d = 1 / (q.to - q.from); q.x *= d; q.y *= d; q.z *= d; for (let t = q.from; t < q.to; t++) q.r = Math.max(q.r, Math.hypot(this.F[t * 8] - q.x, this.F[t * 8 + 1] - q.y, this.F[t * 8 + 2] - q.z)); }
+    g.index.setUsage(THREE.DynamicDrawUsage); this.shares = [g];
+  }
+  // E: the lens in the space of each joint (three numbers), W: four planes of the picture there (sixteen), clip: near enough for the planes to matter
+  look(E, W, gone, clip) {
+    let dirty = -1; const F = this.F, T = this.T, D = this.pick;
+    for (let i = 0; i < this.G.length; i++) {
+      const q = this.G[i], j = q.j, j2 = q.two ? j + 1 : j, no = gone[j] === 1; if (no) { if (!q.gone || q.n) { q.gone = true; q.n = 0; if (dirty < 0) dirty = i; } continue; }
+      const ax = E[j * 3], ay = E[j * 3 + 1], az = E[j * 3 + 2], bx = E[j2 * 3], by = E[j2 * 3 + 1], bz = E[j2 * 3 + 2], e = q.e, cl = clip && !q.two; let fresh = q.gone || q.clip !== cl;
+      if (!fresh) { const ux = ax - q.x, uy = ay - q.y, uz = az - q.z, d = Math.max(.02, Math.sqrt(ux * ux + uy * uy + uz * uz) - q.r) * EASE; fresh = Math.abs(ax - e[0]) + Math.abs(ay - e[1]) + Math.abs(az - e[2]) > d || q.two === 1 && Math.abs(bx - e[3]) + Math.abs(by - e[4]) + Math.abs(bz - e[5]) > d; }
+      if (!fresh && cl) for (let k = 0; k < 4 && !fresh; k++) { const o = j * 16 + k * 4, p = k * 4, u = W[o] - q.p[p], v = W[o + 1] - q.p[p + 1], w = W[o + 2] - q.p[p + 2]; fresh = Math.abs(u * q.x + v * q.y + w * q.z + W[o + 3] - q.p[p + 3]) + (Math.abs(u) + Math.abs(v) + Math.abs(w)) * q.r > .07; }
+      if (!fresh) continue; if (dirty < 0) dirty = i; q.gone = false; q.clip = cl; e[0] = ax; e[1] = ay; e[2] = az; e[3] = bx; e[4] = by; e[5] = bz; if (cl) for (let k = 0; k < 16; k++) q.p[k] = W[j * 16 + k];
+      let n = q.from * 3; const from = n; for (let t = q.from; t < q.to; t++) { const f = t * 8, x = F[f], y = F[f + 1], z = F[f + 2], u = F[f + 3], v = F[f + 4], w = F[f + 5], s = -(F[f + 6] + EASE); let dx = ax - x, dy = ay - y, dz = az - z, h = dx * u + dy * v + dz * w;
+        if (h < 0 && h * h > s * s * (dx * dx + dy * dy + dz * dz)) { if (!q.two) continue; dx = bx - x; dy = by - y; dz = bz - z; h = dx * u + dy * v + dz * w; if (h < 0 && h * h > s * s * (dx * dx + dy * dy + dz * dz)) continue; }
+        if (cl) { const r = -F[f + 7] - .08; let o = j * 16; if (W[o] * x + W[o + 1] * y + W[o + 2] * z + W[o + 3] < r || W[o + 4] * x + W[o + 5] * y + W[o + 6] * z + W[o + 7] < r || W[o + 8] * x + W[o + 9] * y + W[o + 10] * z + W[o + 11] < r || W[o + 12] * x + W[o + 13] * y + W[o + 14] * z + W[o + 15] < r) continue; }
+        const c = t * 3; D[n++] = T[c]; D[n++] = T[c + 1]; D[n++] = T[c + 2]; }
+      q.n = n - from;
+    }
+    if (dirty >= 0) this.lay(dirty);
+  }
+  lay(k = 0) { const ix = this.g.index, I = ix.array, D = this.pick, G = this.G; let n = this.at; for (let g = 0; g < k; g++) n += G[g].n; const a = n; for (let g = k; g < G.length; g++) { const q = G[g]; for (let i = q.from * 3, e = i + q.n; i < e; i++) I[n++] = D[i]; } this.n = n - this.at; if (n > a) { ix.addUpdateRange(a, n - a); ix.needsUpdate = true; } for (const g of this.shares) g.setDrawRange(this.at, this.n); }
+  all() { for (const q of this.G) { q.e.fill(1e9); q.gone = false; q.n = (q.to - q.from) * 3; this.pick.set(this.T.subarray(q.from * 3, q.to * 3), q.from * 3); } this.lay(); }
+}
+const _eye = new THREE.Vector3(), _pl = Array.from({ length: 4 }, () => new THREE.Vector4());
 class Joints extends THREE.Object3D { // last child of the root, so everything it reads has been moved already
   constructor(root, list) { super(); this.root = root; this.list = list; this.J = { value: Array.from({ length: JN }, () => new THREE.Matrix4()) }; this.matrixAutoUpdate = false; }
   updateMatrixWorld(force) {
     super.updateMatrixWorld(force); _inv.copy(this.matrixWorld).invert(); const L = this.list, J = this.J.value;
     for (let i = 0; i < L.length; i++) { let v = true; for (let o = L[i]; o && o !== this.root; o = o.parent) if (!o.visible) { v = false; break; } if (v) { J[i].multiplyMatrices(_inv, L[i].userData.stow || L[i].matrixWorld); /* stow: put down somewhere else */ const q = L[i].userData.squash; if (q) J[i].multiply(q); } else { J[i].makeScale(0, 0, 0); } }
+    if (this.cam) this.sides_();
+  }
+  // where the lens stands, seen from every joint; then each mesh in use picks its triangles
+  sides_() {
+    const c = this.cam, J = this.J.value, n = this.list.length, E = this.E ||= new Float64Array(JN * 3), W = this.W ||= new Float64Array(JN * 16), gone = this.gone ||= new Uint8Array(JN); _eye.setFromMatrixPosition(c.matrixWorld); const clip = this.near === true;
+    if (clip) { const m = _inv.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).multiply(this.matrixWorld).elements; _pl[0].set(m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12]); _pl[1].set(m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]); _pl[2].set(m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]); _pl[3].set(m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]); }
+    _inv.copy(this.matrixWorld).invert(); _eye.applyMatrix4(_inv);
+    for (let i = 0; i < n; i++) { const M = J[i], e = M.elements; gone[i] = e[0] === 0 && e[5] === 0 && e[10] === 0 && e[1] === 0 && e[2] === 0 ? 1 : 0; if (gone[i]) continue; _inv.copy(M).invert(); const q = _inv.elements, x = _eye.x, y = _eye.y, z = _eye.z; E[i * 3] = q[0] * x + q[4] * y + q[8] * z + q[12]; E[i * 3 + 1] = q[1] * x + q[5] * y + q[9] * z + q[13]; E[i * 3 + 2] = q[2] * x + q[6] * y + q[10] * z + q[14];
+      if (clip) for (let k = 0; k < 4; k++) { const p = _pl[k], o = i * 16 + k * 4, a = p.x * e[0] + p.y * e[1] + p.z * e[2], b = p.x * e[4] + p.y * e[5] + p.z * e[6], d = p.x * e[8] + p.y * e[9] + p.z * e[10], w = p.x * e[12] + p.y * e[13] + p.z * e[14] + p.w, l = 1 / Math.sqrt(a * a + b * b + d * d); W[o] = a * l; W[o + 1] = b * l; W[o + 2] = d * l; W[o + 3] = w * l; } }
+    for (const s of this.sides) if (s.on) s.look(E, W, gone, clip);
   }
 }
 // a bear close to the lens becomes smoothly transparent (uSee 1: all there): it is then drawn after everything solid and mixed in by the
@@ -24,7 +70,7 @@ const seeThrough = m => { m.blending = THREE.CustomBlending; m.blendSrc = THREE.
 const depthMat = (J, inset) => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.onBeforeCompile = s => { s.uniforms.uJ = J; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + JOINT.head).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + JOINT.begin); }; m.customProgramCacheKey = () => 'joints'; return m; };
 // the skin under the coat only hides what is behind it and casts the shadow: it writes no colour, except into the reflection
 function skinMaterial(J) {
-  const m = new THREE.MeshStandardMaterial({ name: 'fur', vertexColors: true, color: 0x777777, roughness: .92, colorWrite: false }); m.onBeforeCompile = s => { s.uniforms.uJ = J; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aS;' + JOINT.head).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + JOINT.normal).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed-=normal*.006;' + JOINT.begin + 'transformed*=1.-aS;'); }; m.customProgramCacheKey = () => 'bearskin'; return m;
+  const m = new THREE.MeshStandardMaterial({ name: 'fur', vertexColors: true, color: 0x777777, roughness: .92, colorWrite: false }); m.onBeforeCompile = s => { s.uniforms.uJ = J; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + JOINT.head).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + JOINT.normal).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed-=normal*.006;' + JOINT.begin + ''); }; m.customProgramCacheKey = () => 'bearskin'; return m;
 }
 // ---- shell fur: the coat mesh is redrawn N times, each layer pushed outward and thinned into strands ----
 // LITE: the light is worked out per corner of the mesh (its corners lie closer together than the texels of the shadow map), so a pixel
@@ -68,17 +114,17 @@ function tufts() {
   const t = TUFT = new THREE.Data3DTexture(D, N, N, N); t.format = THREE.RGFormat; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.unpackAlignment = 1; t.needsUpdate = true; return t;
 }
 export const SOFT = { value: .05 }; // cover under which nothing is drawn: .5 where the picture has no samples to soften edges with (see game.js)
-export function furMaterial(density, J, shared, uN, uWet) { // uN: live layer count. uWet: 0 dry, 1 soaked: shorter, hanging, darker, in strands
+export function furMaterial(density, J, shared, uN, uWet, uFine) { // uN: live layer count. uWet: 0 dry, 1 soaked: shorter, hanging, darker, in strands
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, alphaToCoverage: true });
   m.onBeforeCompile = s => {
-    s.uniforms.uWet = uWet; s.uniforms.uDen = { value: density }; s.uniforms.uAir = { value: AIR }; s.uniforms.uN = uN; s.uniforms.uWind = shared.wind; s.uniforms.uJ = J; s.uniforms.uTuft = { value: tufts() }; s.uniforms.uSoft = SOFT;
+    s.uniforms.uWet = uWet; s.uniforms.uFine = uFine; /* 1: very close to the lens, hairs a third as wide and shorter */ s.uniforms.uDen = { value: density }; s.uniforms.uAir = { value: AIR }; s.uniforms.uN = uN; s.uniforms.uWind = shared.wind; s.uniforms.uJ = J; s.uniforms.uTuft = { value: tufts() }; s.uniforms.uSoft = SOFT;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      ${JOINT.head}attribute vec2 aF;uniform float uN,uWet,uDen; uniform vec3 uWind; varying float vSh; varying float vF; varying float vCl; varying vec3 vQ;flat varying float vOdd;`)
+      ${JOINT.head}attribute vec2 aF;uniform float uN,uWet,uDen,uFine; uniform vec3 uWind; varying float vSh; varying float vF; varying float vCl; varying vec3 vQ;flat varying float vOdd;`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + JOINT.normal)
       .replace('#include <begin_vertex>', `vOdd=float(gl_InstanceID&1)*step(12.,uN);{float s_=float(gl_InstanceID)/max(1.,uN-1.);vSh=1.-s_*mix(1.,s_,.55);} // the layers stand closer at the tips, where the outline is
-      vF=smoothstep(.06,.2,position.z)*aF.y; float fl=aF.x*mix(1.,mix(1.,.16,smoothstep(.06,.2,position.z)),aF.y);
+      vF=smoothstep(.06,.2,position.z)*aF.y; float fl=aF.x*mix(1.,mix(1.,.16,smoothstep(.06,.2,position.z)),aF.y)*(1.-.52*uFine);
       {vec3 p=position;vec3 lay=vec3(sin(p.y*17.+p.z*9.)+.6*sin(p.z*37.+p.x*13.),.9+.5*sin(p.x*21.+p.z*15.),sin(p.x*15.-p.y*11.)+.6*sin(p.y*33.+p.x*17.)); // tufts lie over to one side, a hand's breadth all the same way
-      vQ=(p+lay*(vSh*vSh*fl*.30))*uDen;vCl=.5+.25*sin(p.x*41.+sin(p.y*23.)*2.)*sin(p.y*37.+p.z*19.)+.25*sin(p.z*43.+sin(p.x*29.)*2.);}
+      vQ=(p+lay*(vSh*vSh*fl*.30))*uDen*(1.+1.9*uFine);vCl=.5+.25*sin(p.x*41.+sin(p.y*23.)*2.)*sin(p.y*37.+p.z*19.)+.25*sin(p.z*43.+sin(p.x*29.)*2.);}
       vec3 transformed=position+normal*vSh*fl; float bend=vSh*vSh*fl;
       transformed-=normal*vSh*fl*(.40+.25*sin(position.x*31.+position.y*7.)*sin(position.z*29.))*uWet; transformed.y-=bend*(.55+.35*uWet); transformed+=uWind*bend*(.6+.4*sin(position.y*14.+position.x*9.))*(1.-.8*uWet);${JOINT.begin}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -110,7 +156,7 @@ export class Bear {
   constructor(src, pre, scale, shared, layers) {
     this.root = new THREE.Group(); this.rig = new THREE.Group(); this.root.add(this.rig); this.scale = scale; this.pre = pre;
     const body = src.getObjectByName(pre + '_body').clone(true); body.position.x = 0; body.position.z = 0; if (pre === 'B') woolHat(body, pre); this.rig.add(body); this.rig.scale.setScalar(scale);
-    this.p = {}; this.furs = []; this.furN = { value: layers }; this.uWet = { value: 0 }; this.uSee = { value: 1 }; this.furMax = layers; this.furLen = .07 * (pre === 'B' ? 1.15 : 1) * scale;
+    this.p = {}; this.furs = []; this.furN = { value: layers }; this.uWet = { value: 0 }; this.uSee = { value: 1 }; this.uFine = { value: 0 }; this.furMax = layers; this.fine = this.fineH = 0; this.sided = null; this.furLen = .07 * (pre === 'B' ? 1.15 : 1) * scale;
     const glass = []; body.traverse(o => {
       const n = o.name.replace(pre + '_', ''); if (['body', 'head', 'earL', 'earR', 'legL', 'legR', 'armL', 'armR', 'backpack'].includes(n) && !this.p[n]) this.p[n] = o;
       if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material.transparent) { paintByName(o.material); if (o.material.side === 2 && !Object.hasOwn(o.material, 'onBeforeCompile')) glass.push(o); } }
@@ -128,22 +174,26 @@ export class Bear {
     const node = o => { const q = new THREE.Object3D(); q.name = o.name; q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); q.visible = o.visible; const p = o.parent; p.children[p.children.indexOf(o)] = q; q.parent = p; o.parent = null; for (const c of [...o.children]) q.add(c); return q; };
     const meshes = []; body.traverse(o => { if (o.isMesh && !o.material.transparent) meshes.push(o); });
     for (const o of meshes) {
-      let j = o.parent, M = one; if (o.parent.name === pre + '_wool') { o.updateMatrix(); M = o.matrix.clone(); j = this.strap; } else if (o === body || o === this.strap) { const q = node(o); if (o === body) { body = this.p.body = q; } else this.strap = q; j = q; } else { o.updateMatrix(); M = o.matrix.clone(); o.parent.remove(o); }
+      let j = o.parent, M = one; if (o.parent.name === pre + '_wool') { o.updateMatrix(); M = o.matrix.clone(); j = this.strap; o.parent.remove(o); } else if (o === body || o === this.strap) { const q = node(o); if (o === body) { body = this.p.body = q; } else this.strap = q; j = q; } else { o.updateMatrix(); M = o.matrix.clone(); o.parent.remove(o); }
       let i = joints.indexOf(j); if (i < 0) { i = joints.push(j) - 1; if (/_leg[LR]$/.test(j.name)) { const k = new THREE.Object3D(), q = new THREE.Object3D(); k.name = j.name.replace('leg', 'shin'); k.position.y = KNEE; q.name = k.name + '_'; q.position.y = -KNEE; k.add(q); j.add(k); joints.push(q); this.p[k.name.slice(2)] = k; } /* the shin comes right behind its thigh */ if (/_backpack$/.test(j.name)) { const q = new THREE.Object3D(); q.name = j.name + '_'; j.add(q); joints.push(q); this.p.straps = q; } /* and the straps behind their pack */ } const m = o.material, K = KINDS[m.name];
       if (m.name === 'fur') { const head = /head|ear/.test(o.name + j.name); fur.push({ g: o.geometry, m: M, j: i, vc: true, aF: [(head ? .05 : .07) * (pre === 'B' ? 1.15 : 1), /head/.test(o.name + j.name) ? 1 : 0] }); continue; }
-      const s = K?.[1]?.scale || 1, k = K?.[1]?.bump ?? .03, pt = K?.[1]?.patch; if (pt) patches.push(pt); const blue = pre === 'A' && m.name === 'eye', e = blue ? new THREE.Color('#10508f').multiplyScalar(.55) : m.emissive.clone().multiplyScalar(m.emissiveIntensity); // Big Bear has blue eyes
+      const wool = !!o.geometry.userData.lite; /* the hat shows its own knit, without paint */ const s = K?.[1]?.scale || 1, k = K?.[1]?.bump ?? .03, pt = K?.[1]?.patch; if (pt) patches.push(pt); const blue = pre === 'A' && m.name === 'eye', e = blue ? new THREE.Color('#10508f').multiplyScalar(.55) : m.emissive.clone().multiplyScalar(m.emissiveIntensity); // Big Bear has blue eyes
       parts.push({ g: o.geometry, m: M, j: i, c: blue ? new THREE.Color('#3d9df0') : m.color, aK: [K ? BKINDS.indexOf(K[0]) + 1 : 0, s, k / s, pt ? patches.length : 0], aM: [m.roughness, m.metalness], aE: [e.r, e.g, e.b] }); if (K && !BKINDS.includes(K[0])) console.error('bear kind ' + K[0]);
     }
     if (joints.length > JN) console.error('bear: too many joints'); const R = new Joints(this.root, joints), J = R.J, ball = new THREE.Sphere(new THREE.Vector3(0, .8 * this.scale, 0), 2.6 * this.scale); this.joints = R;
     const mesh = (g, m, name, order) => { const o = new THREE.Mesh(g, m); g.boundingSphere = ball; o.name = name; o.castShadow = o.receiveShadow = true; o.renderOrder = order; o.customDepthMaterial = DM; R.add(o); return o; }, DM = depthMat(J);
     // vertex colours of the model are kept for the coat only; the hard parts have flat colours
     this.hard = mesh(bend(join(parts, { aK: 4, aM: 2, aE: 3 }), joints), seeThrough(paintMix(new THREE.MeshStandardMaterial({ name: 'bearparts', vertexColors: true, alphaToCoverage: true }), BKINDS, { ...JOINT, uniforms: { uJ: J }, patches, glow: true })), 'hard', 0); this.hard.castShadow = false;
-    const cast = parts.filter(q => (q.g.boundingSphere || (q.g.computeBoundingSphere(), q.g.boundingSphere)).radius > .06).map(q => ({ g: thin(q.g, .04), m: q.m, j: q.j, aS: [1] })); // simple stand-ins that only throw the shadow of hat, bag and pack
-    const lean = bend(join(parts.map(q => ({ ...q, g: thin(q.g, Math.max(.004, q.g.boundingSphere.radius / 15)) })), { aK: 4, aM: 2, aE: 3 }), joints); lean.boundingSphere = ball; this.hards = [this.hard.geometry, lean]; // the same for a few steps away
-    const full = bend(join(fur, { aF: 2 }), joints), few = bend(join(fur.map(q => ({ ...q, g: thin(q.g, q.aF[1] ? .045 : .055) })), { aF: 2 }), joints), shells = g => { const o = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = ball; return o; };
-    for (const q of fur) q.aS = [0]; this.skin = mesh(bend(join([...fur.map(q => LITE ? { ...q, g: thin(q.g, q.aF[1] ? .045 : .055) } : q), ...cast], { aS: 1 }), joints), seeThrough(skinMaterial(J)), 'skin', -2); this.geos = [shells(full), shells(few)]; // skin, then the coat from the tips inward, then the rest of the scene
-    { const g = this.skin.geometry, body = g.index.count - cast.reduce((n, q) => n + q.g.index.count, 0); this.skin.onBeforeRender = () => g.setDrawRange(0, body); this.skin.onBeforeShadow = () => g.setDrawRange(0, Infinity); }
-    const c = mesh(this.geos[0], seeThrough(furMaterial(pre === 'B' ? 3.7 : 5.6, J, shared, this.furN, this.uWet)), 'coat', -1); c.castShadow = false; c.layers.set(1); this.furs = [c]; Object.defineProperty(c, 'count', { get: () => c.geometry.instanceCount, set: n => { for (const g of this.geos) g.instanceCount = n; } }); c.count = this.furN.value; this.root.add(R);
+    // each in three versions: near the lens, usual, and small in the picture
+    const T3 = (g, a) => { const o = thin(g, a); return o.index.count ? o : g; }, fit = k => bend(join(parts.map(q => ({ ...q, g: k > 9 && q.g.userData.lite || T3(q.g.userData.lite || q.g, Math.max(.004, q.g.boundingSphere.radius / k)) })), { aK: 4, aM: 2, aE: 3 }), joints); for (const q of parts) q.g.boundingSphere || q.g.computeBoundingSphere(); this.hards = [this.hard.geometry, fit(15), fit(6)]; for (const g of this.hards) { g.boundingSphere = ball; letGo(g, 'position', 'aJ', 'index'); }
+    const coat = (a, b, more = []) => bend(join([...fur.map(q => ({ ...q, g: a ? thin(q.g, q.aF[1] ? a : b) : q.g })), ...more], { aF: 2 }), joints), shells = g => { const o = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = ball; return o; };
+    // the shadow is that of a plain body of its own: few triangles, in front of the usual coat in one index
+    const shade = [...fur.map(q => ({ ...q, g: thin(q.g, .13) })), ...parts.filter(q => q.g.boundingSphere.radius > .3).map(q => ({ g: thin(q.g.userData.lite || q.g, Math.max(.10, q.g.boundingSphere.radius / 4)), m: q.m, j: q.j, aF: [0, 0] }))].filter(q => q.g.index.count), dark = shade.reduce((n, q) => n + q.g.index.count, 0);
+    const full = coat(0, 0), few = coat(.045, .055, shade), far = coat(.056, .068), F = few.index.array, cut = F.length - dark, own = F.slice(0, cut), I = new Uint16Array(F.length); I.set(F.subarray(cut)); I.set(own, dark); few.setIndex(new THREE.BufferAttribute(I, 1)); few.userData.ahead = dark;
+    this.geos = [shells(full), shells(few), shells(far)]; const under = shells(few); under.instanceCount = 1; this.skin = mesh(under, seeThrough(skinMaterial(J)), 'skin', -2); // skin, then the coat from the tips inward, then the rest of the scene
+    const calm = joints.map(j => /_body$/.test(j.name) ? 0 : /_head$|_hat$|_strap$|_mask$/.test(j.name) ? 1 : /_backpack/.test(j.name) ? 2 : 3); this.sideC = [new Side(full, true, calm), new Side(few, true, calm, own), new Side(far, true, calm)]; this.sideC.forEach((q, i) => q.shares = [this.geos[i]]); this.sideC[1].shares.push(under); this.sideH = this.hards.map(g => new Side(g, false, calm)); R.sides = [...this.sideC, ...this.sideH]; for (const q of R.sides) q.all(); for (const g of [full, few, far]) letGo(g, 'position', 'aJ', 'index');
+    { const q = this.sideC[1]; this.skin.onBeforeRender = () => under.setDrawRange(q.at, q.n); this.skin.onBeforeShadow = () => under.setDrawRange(0, dark); }
+    const c = mesh(this.geos[0], seeThrough(furMaterial(pre === 'B' ? 3.7 : 5.6, J, shared, this.furN, this.uWet, this.uFine)), 'coat', -1); c.castShadow = false; c.layers.set(1); this.furs = [c]; Object.defineProperty(c, 'count', { get: () => c.geometry.instanceCount, set: n => { for (const g of this.geos) g.instanceCount = n; } }); c.count = this.furN.value; this.root.add(R);
   }
   wrap(on) { // temple sarong
     if (on && !this.skirt) { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const k = c.getContext('2d'); k.fillStyle = this.pre === 'A' ? '#1f5c62' : '#7a2d55'; k.fillRect(0, 0, 256, 128); k.fillStyle = '#e8c878'; for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) { k.beginPath(); k.ellipse(16 + i * 32 + (j % 2) * 16, 24 + j * 30, 7, 4, .7, 0, 7); k.ellipse(16 + i * 32 + (j % 2) * 16, 24 + j * 30, 7, 4, -.7, 0, 7); k.fill(); } k.fillRect(0, 108, 256, 8); k.fillRect(0, 120, 256, 3); const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.x = 2; t.colorSpace = THREE.SRGBColorSpace; const pr = [[.475, .20], [.47, .30], [.455, .45], [.44, .60], [.41, .66]].map(p => new THREE.Vector2(...p)); this.skirt = new THREE.Mesh(new THREE.LatheGeometry(pr, 36), paint(new THREE.MeshStandardMaterial({ map: t, roughness: .9, side: 2 }), 'cloth')); this.skirt.scale.z = .93; this.skirt.castShadow = true; this.rig.add(this.skirt); }
@@ -160,8 +210,9 @@ export class Bear {
   // Fewer shells when the coat is small on screen: about 1.25 shells for each pixel of fur length, so the gaps stay under a pixel.
   // px: pixels per radian of view (buffer height / 2 / tan(fov / 2)). Steps of two with a dead band, so it does not flicker.
   lod(cam, px) {
-    { const v = this.uSee.value, on = v < .995; for (const [o, a, b] of [[this.skin, -2, 800], [this.hard, 0, 801], [this.furs[0], -1, 802]]) { const m = o.material; o.renderOrder = on ? b : a; m.blendSrc = on ? THREE.ConstantAlphaFactor : THREE.OneFactor; m.blendDst = on ? THREE.OneMinusConstantAlphaFactor : THREE.ZeroFactor; m.blendAlpha = on ? v : 1; } }
-    const d = Math.max(.3, cam.position.distanceTo(this.root.position) - 1.3 * this.scale), want = Math.min(this.furMax, Math.max(6, Math.ceil(this.furLen / d * px * 1.25) + 3)), n = this.furN.value, g = this.geos, c = this.furs[0], ppm = px / d, lim = LITE ? 1150 : 150; if (c.geometry === g[0] ? ppm < lim : ppm > lim * 1.2) { const i = c.geometry === g[0] ? 1 : 0; c.geometry = g[i]; this.hard.geometry = this.hards[i]; } // pixels per metre
+    { const v = this.uSee.value, on = v < .995; for (const [o, a, b] of [[this.hard, 0, 800], [this.furs[0], -1, 801], [this.skin, -2, 802]] /* from the front to the back: each dot is mixed in once, no patches of skin under the fur */) { const m = o.material; o.renderOrder = on ? b : a; m.blendSrc = on ? THREE.ConstantAlphaFactor : THREE.OneFactor; m.blendDst = on ? THREE.OneMinusConstantAlphaFactor : THREE.ZeroFactor; m.blendAlpha = on ? v : 1; } }
+    const d = Math.max(.3, cam.position.distanceTo(this.root.position) - 1.3 * this.scale), want = Math.min(this.furMax, Math.max(6, Math.ceil(this.furLen / d * px * 1.25) + 3)), n = this.furN.value, g = this.geos, c = this.furs[0], ppm = px / d, was = this.fine, k = LITE ? 1 : .13, i = this.fine = ppm > 1150 * k * (was < 1 ? 1 : 1.2) ? 0 : ppm > 460 * k * (was < 2 ? 1 : 1.2) ? 1 : 2, wh = this.fineH, h = this.fineH = i === 0 ? 0 : ppm > 170 * k * (wh < 2 ? 1 : 1.2) ? 1 : 2; if (i !== was) c.geometry = g[i]; if (h !== wh) this.hard.geometry = this.hards[h]; // pixels per metre
+    { const R = this.joints, on = LITE && !window.__whole; cam.updateMatrixWorld(); R.cam = on ? cam : null; R.near = d < 1.6; if (this.sided !== on || i !== was || h !== wh) { this.sided = on; for (let k = 0; k < 3; k++) { const a = on && (k === i || k === 1), b = on && k === h; if (this.sideC[k].on && !a || !on) this.sideC[k].all(); if (this.sideH[k].on && !b || !on) this.sideH[k].all(); this.sideC[k].on = a; this.sideH[k].on = b; } } }
     if (want === n || (want < this.furMax && Math.abs(want - n) < 2)) return; this.furN.value = want; for (const f of this.furs) f.count = want;
   }
   // ---- movement with weight. The controls move the bear in the same frame; everything here is only laid over that movement. ----

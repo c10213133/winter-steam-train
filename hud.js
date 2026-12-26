@@ -14,7 +14,8 @@ export function fast(id, hum = 8) {
 }
 
 // ---------- the panels below the task card follow its height without asking for the layout ----------
-const card = { b: 100, r: 230 }; new ResizeObserver(() => { const t = $('task'), b = t.offsetTop + t.offsetHeight; if (b) { card.b = b; card.r = t.offsetLeft + t.offsetWidth; } if (b) $('hud').style.setProperty('--tb', b + 'px'); }).observe($('task'));
+const card = { b: 100, r: 230, n: 0, t: 0 }, low = e => e.offsetTop + e.offsetHeight; new ResizeObserver(() => { const t = $('task'), n = $('nav'); if (n.offsetHeight) card.n = low(n); if ($('toast').offsetHeight) card.t = low($('toast')); const b = t.offsetTop + t.offsetHeight; if (b) { card.b = b; card.r = t.offsetLeft + t.offsetWidth; } if (b) $('hud').style.setProperty('--tb', b + 'px'); }).observe($('task'));
+new ResizeObserver(() => { const t = $('toast'); if (t.offsetHeight) card.t = low(t); }).observe($('toast')); let duck = 0; // the marker stays below a line that is on show
 
 // ---------- marker: a diamond on the target, or an arrow at the edge of the screen when it is out of view ----------
 const way = $('way'); let txt = '', half = 30, tall = 44, side = 1, edge = null;
@@ -24,7 +25,8 @@ export function mark(camera, p, label) { // p: world position (it is changed)
   if (Math.abs(x) > .2 * Math.abs(z) || !back) side = x < 0 ? -1 : 1; // straight behind: stay on the side it was
   const s = back && z > Math.abs(x) * 1.2 ? label + '\nbehind you' : label; if (s !== txt) { txt = s; way.lastChild.textContent = s; half = way.offsetWidth / 2; tall = way.offsetHeight / 2; }
   if (out) X = side < 0 ? 0 : W; const e = out ? side : 0; if (e !== edge) { edge = e; way.className = e ? (e < 0 ? 'edge l' : 'edge') : ''; }
-  X = clamp(X, half + 8, W - half - 8); const port = W < H, flip = $('hud').classList.contains('flipping'); let top = H * (port ? .3 : .36) + tall * .4; if (X - half < card.r + 4) top = Math.max(top, card.b + tall + 6 + (flip && port ? 90 : 0)); if (X + half > W - (port ? 74 : 150)) top = Math.max(top, (port ? 246 : 126) + tall); if (flip && !port) top = Math.max(top, 108 + tall); // clear of the panels
+  X = clamp(X, half + 8, W - half - 8); const port = W < H, flip = $('hud').classList.contains('flipping'); let top = H * (port ? .3 : .36) + tall * .4; if (X - half < card.r + 4) top = Math.max(top, card.b + tall + 6 + (flip && port ? 90 : 0)); if (X + half > W - (port ? 74 : 150)) top = Math.max(top, Math.max(card.n, 64) + 6 + tall); if (flip && !port) top = Math.max(top, 108 + tall); // clear of the panels
+  duck += ((($('toast').classList.contains('on') ? card.t + tall + 4 : 0) > top ? card.t + tall + 4 - top : 0) - duck) * .2; if (duck > .3) top += duck;
   Y = clamp(Y, top, Math.max(top, !port && H < 460 && X - half < 156 && coarse ? H - 146 - tall : H * .6)); way.style.transform = `translate3d(${X.toFixed(1)}px,${Y.toFixed(1)}px,0) translate(-50%,-50%)`;
 }
 
@@ -38,7 +40,7 @@ export function guide({ save, store, toast }) {
     done, tip, once: (k, s, ms = 4200) => { if (seen[k]) return false; seen[k] = 1; store(true); toast(s, ms); return true; }, drop: () => { if (t0.show > 0) drop(); },
     tick(dt, q) { // q: { step, S, near, dist, moving, run, dive, busy, solo }
       t0.show = Math.max(0, t0.show - dt); if (q.moving) t0.walked += dt; if (q.run) done('run');
-      if (!seen.move && t0.walked > .6) done('move');
+      if (t0.walked > .6 && (!seen.move || t0.now === 'move')) done('move'); if (t0.now === 'act' && !q.near) drop(); /* a hint that was followed goes at once */
       const T = coarse; if (q.busy) { t0.quiet = 0; if (t0.show > 0) drop(); return; }
       if (q.dive) { if (T) tip('dive', 'Hold Up or Down to change depth'); }
       else if (q.near) tip('act', T ? 'Tap the orange button' : 'Press E');

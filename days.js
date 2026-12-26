@@ -1,7 +1,7 @@
 // Builds the scenes of a day when it starts and takes them away again when another day does, so a phone holds one day at a time.
 // What a day added is found by comparing the world before and after its build, so the day files need no clean-up code of their own.
 import { REG } from './levels.js';
-import { reseed } from './world.js';
+import { reseed, seedNow } from './world.js';
 import { tidy } from './many.js';
 import { fetchModel, openModel, ready, prefetch, only, quiet, forget, breathe } from './models.js';
 
@@ -23,7 +23,7 @@ function holds(root, f) {
 // Shared models stay, but their copies on the graphics chip go; what is used again is sent again. Merged meshes cannot be (world.bake drops
 // their numbers after the upload), so those stay, and so do all shared shaders: the lights never change in number, so there is one of each.
 function lighten(q) { if ((q.isBufferGeometry && !Object.values(q.attributes).some(a => a.array && !a.array.length))) q.dispose(); }
-function free(q) { if (base.has(q)) return; if (q.isTexture && q.renderTarget) q.renderTarget.dispose(); q.dispose?.(); }
+function free(q) { if (base.has(q) || q.userData?.stay) return; /* stay: kept by its file for the next build, and the page has no copy to send again */ if (q.isTexture && q.renderTarget) q.renderTarget.dispose(); q.dispose?.(); }
 
 export function installDays(world, a, b) { W = world; bears = [a, b]; const f = q => base.add(q); holds(W.scene, f); holds(W.kit, f); for (const t of Object.values(W.texs)) for (const m of Array.isArray(t) ? t : [t]) if (m.isMaterial) { f(m); maps(m, f); } else Object.values(m).forEach(q => q?.isTexture && f(q)); if (W.waterN) f(W.waterN); }
 
@@ -47,9 +47,10 @@ function takeDown() {
   for (const k of add.keys) { for (const q of [W[k]].flat()) if (q?.isObject3D) holds(q, f); if (was.keys.has(k)) W[k] = was.keys.get(k); else delete W[k]; }
   junk.forEach(free); base.forEach(lighten); W.mir = W.own = null; W.pend = []; W.thick?.again(); W.renderer.renderLists.dispose();
 }
+const rest = async () => { const s = seedNow(); await breathe(); reseed(s); }; // the menu may draw numbers meanwhile: the day must not look different for it
 async function put(id, scene) {
-  const R = REG[id], build = await R.build(), was = picture(); reseed(SEED); let err; try { const r = build(W, scene); if (r?.next) while (!r.next().done) await breathe(); /* a build may be a generator: each yield is a chance to pause */ } catch (e) { err = e; } up.push({ id, was, add: added(was) }); if (err) { takeDown(); throw Object.assign(err, { broken: true }); }
-  for (const _ of W.bakeSteps()) await breathe();
+  const R = REG[id], build = await R.build(), was = picture(); reseed(SEED); let err; try { const r = build(W, scene); if (r?.next) while (!r.next().done) await rest(); /* a build may be a generator: each yield is a chance to pause */ } catch (e) { err = e; } up.push({ id, was, add: added(was) }); if (err) { takeDown(); throw Object.assign(err, { broken: true }); }
+  for (const _ of W.bakeSteps()) await rest();
 }
 // Makes sure day id stands, and nothing else that it does not need. on(part) reports 0..1. leave() is called before anything is taken down.
 export function open(id, on, leave) {
