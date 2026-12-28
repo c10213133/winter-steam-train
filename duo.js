@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { reachTo } from './act.js';
 // The two bears together, and water in their fur.
 // Water: bear.wet (0..1) flattens and darkens the coat (a uniform in actors.js); wet bears drip, and shake themselves as soon as they stand still.
 // Together: when nobody touches the controls they lift, share, lean or dance. The player's bear never leaves its place, any input ends it at once.
 const V3 = THREE.Vector3, PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, smooth = k => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k, ramp = (t, a, b) => smooth(clamp((t - a) / (b - a), 0, 1));
 const set = (o, x, y, z, w) => { const r = o.rotation; r.x += (x - r.x) * w; r.y += (y - r.y) * w; r.z += (z - r.z) * w; };
-const LONG = { tug: 6.4, lift: 7.5, snack: 7, lean: 60, dance: 60 };
+const LONG = { tug: 6.4, lift: 7.5, snack: 7, pat: 4.6, hat: 4.8, lean: 60, dance: 60 };
+const _w = new THREE.Vector3(), reach = (b, n, w, x, y, z) => { if (w > .004) reachTo(b, n, _w.set(x, y, z), w, { r: .02, face: .9 }); }; // the paw lies on a place in the world
 
 export function installDuo({ scene, big, cub, free, play }) {
   const CREAM = new THREE.Color('#f7f1e6'), DOUGH = new THREE.Color('#e3d5bd'), MEAT = new THREE.Color('#8a5638');
@@ -30,9 +32,10 @@ export function installDuo({ scene, big, cub, free, play }) {
   const fruit = new THREE.MeshLambertMaterial({ vertexColors: true }), S = [[.125, 0], [.125, -1], [.105, 1]].map(([r, h]) => { const m = new THREE.Mesh(bun(r, h), fruit); m.visible = false; m.layers.set(1); m.userData.live = true; scene.add(m); return m; });
   const hide = () => { for (const m of S) m.visible = false; };
 
+  let turn_ = Math.random() * 3 | 0, ga = 0, gw = 4, gk = 0, gs = 0; // small looks between the two on the way
   let kind = null, k = 0, w = 0, wait = 5, lead = null, follow = null, tx = 0, tz = 0, ty = 0, yaw = 0, come = 0, turnN = 0, up = 0; const way = [0, 0, 0], AT = new V3(), rest = {};
   const begin = (what, act, fol, at) => { // where the other bear has to stand, seen from the player's bear
-    const a = act.l; yaw = at ? Math.atan2(at.x, at.z) : act.root.rotation.y; let f = 0, r = 0; const B = act === big; if (what === 'lift' && big.roof < 2.6) what = 'tug'; /* no room over his head in a railway car: she pulls at his arm and shows him */ if (what === 'lift') f = B ? .62 : -.62; else if (what === 'tug') r = B ? .52 : -.52; else r = what === 'lean' ? (B ? .74 : -.74) : what === 'dance' ? .94 : .88; /* side by side as the camera sees them */
+    const a = act.l; yaw = at ? Math.atan2(at.x, at.z) : act.root.rotation.y; let f = 0, r = 0; const B = act === big; if (what === 'lift' && big.roof < 2.6) what = 'tug'; /* no room over his head in a railway car: she pulls at his arm and shows him */ if (what === 'lift') f = B ? .62 : -.62; else if (what === 'tug') r = B ? .52 : -.52; else r = what === 'pat' || what === 'hat' ? (B ? .70 : -.70) : what === 'lean' ? (B ? .74 : -.74) : what === 'dance' ? .94 : .88; /* side by side as the camera sees them */
     for (const s of what === 'lift' ? [1] : [1, -1]) { const x = a.x + Math.sin(yaw) * f - Math.cos(yaw) * r * s, z = a.z + Math.cos(yaw) * f + Math.sin(yaw) * r * s; if (!free(x, z, a.y)) continue; tx = x; tz = z; kind = what; k = 0; w = 0; come = 1.6; lead = act; follow = fol; ty = s; if (what === 'dance') yaw = Math.atan2(x - a.x, z - a.z); act.yaw = yaw; act.job = fol.job = 0; act.jw = fol.jw = 0; return true; }
     if (what === 'snack') for (const s of [-1, 1]) { const x = a.x + Math.sin(yaw) * .84 * s, z = a.z + Math.cos(yaw) * .84 * s; if (!free(x, z, a.y)) continue; tx = x; tz = z; kind = what; k = w = 0; come = 1.6; lead = act; follow = fol; ty = 1; act.yaw = yaw; act.job = fol.job = act.jw = fol.jw = 0; return true; } /* in the aisle: one behind the other, then face to face */
     return false;
@@ -42,10 +45,17 @@ export function installDuo({ scene, big, cub, free, play }) {
   // called after both bears have been animated. pick: what fits here, or null. at: direction of what there is to see
   function tick(dt, t, still, act, fol, pick, dry) {
     U.t.value = t; water(big, dt, dry); water(cub, dt, dry); drops.visible = t - last < 1.2;
-    if (!still) { end(true); if (wait < 4) wait = 4; return; }
-    if (!kind) { if (act.job || fol.job || big.wet > .4 || big.wave > 0 || cub.wave > 0 || big.eat > 0 || big.five > 0 || !big.ground || !cub.ground) return; wait -= dt; if (wait > 0) return; const q = pick(AT); wait = 3; if (q) begin(q, act, fol, q === 'lift' || q === 'lean' ? (AT.lengthSq() ? AT : null) : null); return; }
+    glance(dt, act, fol); if (!still) { end(true); if (wait < 4) wait = 4; return; }
+    if (!kind) { if (act.job || fol.job || big.wet > .4 || big.wave > 0 || cub.wave > 0 || big.eat > 0 || big.five > 0 || !big.ground || !cub.ground) return; wait -= dt; if (wait > 0) return; const q = pick(AT); wait = 3; if (q === 'lift' || q === 'snack') { turn_++; if (turn_ % 3) { const g = turn_ % 3 === 1 && cub.hat?.visible !== false ? 'hat' : 'pat'; if (begin(g, act, fol, null)) return; } } if (q) begin(q, act, fol, q === 'lift' || q === 'lean' ? (AT.lengthSq() ? AT : null) : null); return; }
     if (!big.pair) { const d = Math.hypot(tx - follow.l.x, tz - follow.l.z); come -= dt; if (d > .16 && come > 0) return; if (d > .8) return end(false); big.pair = cub.pair = kind; follow.vel.set(0, 0, 0); play('ui', .4); }
     k += dt; const T = LONG[kind], out = clamp((T - k) / .5, 0, 1); w = smooth(clamp(k / .45, 0, 1)) * smooth(out); if (k > T) return end(false); POSE[kind](t, k, w, dt);
+  }
+  // while they walk or stand: now and then she looks up at him, and a moment later he looks down at her; sometimes only one of them
+  function glance(dt, act, fol) {
+    const dx = cub.l.x - big.l.x, dz = cub.l.z - big.l.z, d = Math.hypot(dx, dz), ok = !kind && !big.sit && !cub.sit && !big.lying && !cub.lying && big.root.visible && cub.root.visible && big.ground && cub.ground && d < 2.4 && !(big.wave > 0 || cub.wave > 0 || big.eat > 0 || big.five > 0);
+    if (!gs) { if (ok && (gw -= dt) < 0) { gs = 1 + (Math.random() * 3 | 0); gk = 0; } } else { gk += dt; if (gk > 2.9 || !ok && gk < 2.3) { if (gk < 2.3) gk = 2.3; else if (gk > 2.9) { gs = 0; gw = 6 + Math.random() * 9; } } }
+    if (!gs) return; const w = (b, o, a, e) => { let y = Math.atan2(o.l.x - b.l.x, o.l.z - b.l.z) - b.root.rotation.y; y = Math.atan2(Math.sin(y), Math.cos(y)); if (Math.abs(y) > 2) return; const k_ = ramp(gk, a, a + .35) * (1 - ramp(gk, e, e + .4)), h = Math.atan2(o.l.y + 1.25 * o.scale - b.l.y - 1.25 * b.scale, Math.max(.6, d)); set(b.p.head, -h * .9, clamp(y, -.95, .95), b === cub ? .06 * Math.sin(gk * 6) : 0, k_); };
+    if (gs !== 2) w(cub, big, 0, 1.9); if (gs !== 3) w(big, cub, gs === 2 ? 0 : .55, 2.3);
   }
   const A = big.p, C = cub.p, s = big.scale, c = cub.scale, face = (b, y) => { b.yaw = y; };
   // move the shown bear, not the bear itself: b.l stays where it is
@@ -68,6 +78,12 @@ export function installDuo({ scene, big, cub, free, play }) {
       const whole = k > .45 && k < 1.45, two = k >= 1.45 && k < 5.4, put = (m, b, f, y, r) => { const p = b.root.position, q = b.root.rotation.y; m.position.set(p.x + Math.sin(q) * f * b.scale, p.y + y * b.scale, p.z + Math.cos(q) * f * b.scale); m.rotation.set(0, q + PI / 2, r); m.scale.setScalar(k > 5 ? .55 : k > 4 ? .72 : k > 3 ? .87 : 1); };
       S[0].visible = whole; S[1].visible = S[2].visible = two; if (whole) put(S[0], big, .72, mix(.86, .78, give), 0); if (two) { put(S[1], big, mix(.72, .64, eat), mix(.82, 1.17, eat), .05); const j = ramp(k, 1.45, 1.8); put(S[2], cub, mix(.62, .56, eat), mix(1.05, 1.24, eat), -.05); S[2].position.lerp(S[1].position, 1 - j); }
       const pat = ramp(k, 5.7, 6) * (1 - ramp(k, 6.6, 7)); if (pat) { set(A.armR, -1.05 + Math.sin(t * 9) * .10, 0, .16, pat * w); big.rig.rotation.x += .20 * pat * w; set(C.head, .12 + Math.sin(t * 9) * .05, 0, 0, pat * w); }
+    },
+    pat(t, k, w) { // his paw on her hat, twice; she shuts up like a spring and comes up again
+      face(big, yaw); face(cub, yaw); const d = ty * (lead === big ? 1 : 1), n = d > 0 ? 'R' : 'L', e = ramp(k, .35, .9) * (1 - ramp(k, 3.0, 3.6)), tap = Math.max(0, Math.sin((k - 1.0) * 6.2)) * ramp(k, 1.0, 1.1) * (1 - ramp(k, 2.6, 2.8)), up = ramp(k, .5, .9) * (1 - ramp(k, 3.6, 4.2)); big.rig.rotation.z += d * .10 * e * w; big.rig.rotation.x += .10 * e * w; set(A.head, .30, -d * .62, 0, e * w); set(C.head, -.34 + .30 * tap, d * .55, 0, up * w); cub.rig.scale.y *= 1 - .05 * tap * w; const p = cub.root.position; reach(big, n, e * w, p.x, p.y + 1.66 * c + .13 - .05 * tap, p.z); if (k > 3.1) { const q = ramp(k, 3.1, 3.4) * (1 - ramp(k, 4.0, 4.4)); cub.rig.position.y += Math.abs(Math.sin(k * 9)) * .05 * q * w; }
+    },
+    hat(t, k, w) { // her hat has slipped: he bends down and sets it straight with both paws, looks, nods
+      face(big, yaw - ty * .9 * w); face(cub, yaw + ty * .9 * w); const e = ramp(k, .5, 1.0) * (1 - ramp(k, 2.7, 3.2)), r = Math.sin(clamp((k - 1.2) / 1.2, 0, 1) * PI * 4) * .10, see = ramp(k, 3.0, 3.3) * (1 - ramp(k, 4.0, 4.5)), y = big.root.rotation.y, p = cub.root.position; big.rig.rotation.x += .26 * e * w; set(A.head, .30 * e + (.16 + .16 * Math.sin(k * 9) * see) * see, 0, 0, Math.max(e, see) * w); set(C.head, -.20, r, 0, Math.max(e, see) * w); if (cub.hat) cub.hat.rotation.z += (.20 * (1 - ramp(k, 1.2, 2.3)) * ramp(k, 0, .3) + r * .5) * w; for (const n of [-1, 1]) reach(big, n > 0 ? 'L' : 'R', e * w, p.x + Math.cos(y) * n * .15, p.y + 1.55 * c, p.z - Math.sin(y) * n * .15);
     },
     lean(t, k, w) { // side by side on the floor, an arm round the small one, looking at the light
       face(big, yaw); face(cub, yaw); sit(big, w); sit(cub, w); const side = (lead === big ? 1 : 1) * ty, b = Math.sin(t * .9) * .015, n = ramp(k, .8, 1.8) * w, P = big.root.position, q = .74 - .04 * ramp(k, .5, 1.5), look = ramp(k, 5, 6) * (1 - ramp(k, 8, 9)) * (k < 9 ? 1 : 0);

@@ -23,3 +23,9 @@ export function woolHat(body, pre) {
     const cuff = round(168, 12, (u, a) => { const t = u * PI2, rib = Math.pow(Math.abs(Math.sin(a * 21)), .6), out = Math.cos(t), up = Math.sin(t), r = (.020 + .014 * rib) * Math.max(-.3, out) + .004, x = Math.cos(a) * (RX + r), z = Math.sin(a) * (RZ + r); return [x, foot + .045 + Math.sign(up) * Math.pow(Math.abs(up), .7) * .058 + tilt(z), C + z]; }, 'charmwhite', '#fdfbf5');
     g.add(crown, cuff, ball(.105, 0, foot + H + .10, C - .18));
 }
+// Big Bear's hat from below: a leather band along the edge and a lining over the head, so that nobody looks through the crown. Seen from inside only.
+export function lining(body) {
+  const hat = body.getObjectByName('A_hat'); if (!hat) return; const n = 40, make = (rows, name, colour, rough) => { const P = [], I = []; for (const [r, y] of rows) for (let i = 0; i < n; i++) { const a = i / n * PI2, x = Math.cos(a) * .180, z = Math.sin(a) * .184; P.push(x * r, .010 - .100 * z * r + y, z * r - .001); } for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n; I.push(a, b, a + n, b, b + n, a + n); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const o = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name, color: colour, roughness: rough })); hat.add(o); };
+  make([[1.004, -.004], [.985, .014], [.980, .044], [.965, .048]], 'hatband', '#4a2f1c', .62); make([[.975, .040], [.950, .085], [.84, .125], [.55, .150], [.02, .158]], 'hatlining', '#5b4a30', .95);
+}

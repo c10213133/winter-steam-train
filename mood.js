@@ -44,7 +44,7 @@ export const MOODS = {
   // the smoking mountain
   io: M(DAY, { low: [-.80, .34, -.46], mist: 1.0, far: '#f0e6d8', near: '#c0cad6', k: .92, d: .0026, s: 14, max: .42, top: '#3f7dc0', kt: .94, sun: ['#ffd9a4', 2.2], sky: ['#c6d2e4', 1.35], gnd: ['#dcdcdc', 1.35], env: .62, exp: 1.02, glow: 1.0, cover: .30, disk: .7, float: 0, moss: 0 }), io_gold: M(DAY, { low: [-.84, .24, -.46], mist: 1.4, far: '#ffd9a4', near: '#c9bdb8', k: .92, d: .0034, s: 14, max: .46, top: '#4f7fb8', kt: .92, sun: ['#ffbe72', 2.4], sky: ['#c4c8d8', 1.25], gnd: ['#e0d0c0', 1.3], env: .6, exp: 1.03, glow: 1.4, cover: .34, disk: 1, float: 0, moss: 0 }),
   // the falls at dusk
-  falls: M(EVE, { low: [.42, .20, .90], far: '#9a93b4', near: '#5f6f9c', k: .9, d: .0030, s: 14, max: .46, mist: .8, top: '#33539c', kt: .75, sun: ['#ffb08c', 1.0], sky: ['#9fb4ea', 1.5], gnd: ['#8b93bd', 1.5], env: .8, exp: 1.12, glow: .9, cover: -.2, disk: 1, float: 0, moss: 0, water: '#101c2c' }), // blue hour: the glow stands over the sea, everything else is lit by the sky
+  falls: M(EVE, { low: [.42, .20, .90], far: '#939db4', near: '#5c7197', k: .9, d: .0030, s: 14, max: .46, mist: .8, top: '#33539c', kt: .75, sun: ['#ffb08c', 1.0], sky: ['#9fb4ea', 1.5], gnd: ['#8b93bd', 1.5], env: .8, exp: 1.12, glow: .9, cover: -.2, disk: 0, float: 0, moss: 0, water: '#101c2c' }), // blue hour: the glow stands over the sea, everything else is lit by the sky
 };
 const HOURS = z => z.indoor ? ROOM : DAY, cols = new Map(), rgb = h => { if (h.isColor) return h; let c = cols.get(h); if (!c) cols.set(h, c = new THREE.Color(h)); return c; }, _c = new THREE.Color(), _d = new THREE.Color(), _v = new THREE.Vector3();
 export const moodOf = z => z.mood_ || MOODS[z.id] || HOURS(z);

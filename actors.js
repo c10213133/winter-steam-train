@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { LITE, ENV, letGo } from './gpu.js';
 import { thin, join } from './many.js';
-import { woolHat } from './hat.js';
+import { woolHat, lining } from './hat.js';
 import { dye, SKIN, DARK } from './coats.js';
 import { paint, paintByName, paintMix, KINDS } from './paint.js';
 import { RIM, AIRDEF, AIR } from './look.js';
 import { seated, unseat } from './sit.js';
+import { Acting, people, softSmile } from './act.js';
 // ---- one bear, three draw calls ----
 // A bear is a tree of joints (body, head, arms, bag, hat ...). Its hard parts are one mesh, its skin another, its coat a third; every
 // vertex knows its joint, and the joints' matrices go along as uniforms. Hiding a joint (hat.visible = false) folds its vertices away.
-const JN = 16, JOINT = { head: `uniform mat4 uJ[${JN}];attribute float aJ;`, normal: 'objectNormal=mat3(joint_(aJ))*objectNormal;', begin: 'transformed=(joint_(aJ)*vec4(transformed,1.)).xyz;' }; // 10.4: a corner that belongs to joint 10 for six tenths and to joint 11 for the rest (the knees)
+const JN = 20, JOINT = { head: `uniform mat4 uJ[${JN}];attribute float aJ;`, normal: 'objectNormal=mat3(joint_(aJ))*objectNormal;', begin: 'transformed=(joint_(aJ)*vec4(transformed,1.)).xyz;' }; // 10.4: a corner that belongs to joint 10 for six tenths and to joint 11 for the rest (the knees)
 JOINT.head += 'mat4 joint_(float a){int i=int(a+.004);float f=a-float(i);return f<.004?uJ[i]:uJ[i]*(1.-f)+uJ[i+1]*f;}';
 const _inv = new THREE.Matrix4();
 // ---- only the side that the lens can see ----
@@ -156,7 +157,7 @@ const BKINDS = ['cloth', 'metal', 'plush', 'leather', 'weave', 'stitch', 'stitch
 export class Bear {
   constructor(src, pre, scale, shared, layers) {
     this.root = new THREE.Group(); this.rig = new THREE.Group(); this.root.add(this.rig); this.scale = scale; this.pre = pre;
-    const body = src.getObjectByName(pre + '_body').clone(true); body.position.x = 0; body.position.z = 0; if (pre === 'B') woolHat(body, pre); this.rig.add(body); this.rig.scale.setScalar(scale);
+    const body = src.getObjectByName(pre + '_body').clone(true); body.position.x = 0; body.position.z = 0; if (pre === 'B') woolHat(body, pre); else lining(body); this.rig.add(body); this.rig.scale.setScalar(scale);
     this.p = {}; this.furs = []; this.furN = { value: layers }; this.uWet = { value: 0 }; this.uSee = { value: 1 }; this.uFine = { value: 0 }; this.furMax = layers; this.fine = this.fineH = 0; this.sided = null; this.furLen = .07 * (pre === 'B' ? 1.15 : 1) * scale;
     const glass = []; body.traverse(o => {
       const n = o.name.replace(pre + '_', ''); if (['body', 'head', 'earL', 'earR', 'legL', 'legR', 'armL', 'armR', 'backpack'].includes(n) && !this.p[n]) this.p[n] = o;
@@ -178,13 +179,17 @@ export class Bear {
       let j = o.parent, M = one; if (o.parent.name === pre + '_wool') { o.updateMatrix(); M = o.matrix.clone(); j = this.strap; o.parent.remove(o); } else if (o === body || o === this.strap) { const q = node(o); if (o === body) { body = this.p.body = q; } else this.strap = q; j = q; } else { o.updateMatrix(); M = o.matrix.clone(); o.parent.remove(o); }
       let i = joints.indexOf(j); if (i < 0) { i = joints.push(j) - 1; if (/_leg[LR]$/.test(j.name)) { const k = new THREE.Object3D(), q = new THREE.Object3D(); k.name = j.name.replace('leg', 'shin'); k.position.y = KNEE; q.name = k.name + '_'; q.position.y = -KNEE; k.add(q); j.add(k); joints.push(q); this.p[k.name.slice(2)] = k; } /* the shin comes right behind its thigh */ if (/_backpack$/.test(j.name)) { const q = new THREE.Object3D(); q.name = j.name + '_'; j.add(q); joints.push(q); this.p.straps = q; } /* and the straps behind their pack */ } const m = o.material, K = KINDS[m.name];
       if (m.name === 'fur') { if (pre === 'A') o.geometry = dye(o, o.name + ' ' + j.name); const head = /head|ear/.test(o.name + j.name); fur.push({ g: o.geometry, m: M, j: i, vc: true, aF: [(head ? .05 : .07) * (pre === 'B' ? 1.15 : 1), /head/.test(o.name + j.name) ? 1 : 0] }); continue; }
+      if (m.name === 'gloss' && /_head$/.test(o.name + j.name)) o.geometry = softSmile(o.geometry, pre === 'B' ? 1.2 : 1);
       const wool = !!o.geometry.userData.lite; /* the hat shows its own knit, without paint */ const s = K?.[1]?.scale || 1, k = K?.[1]?.bump ?? .03, pt = K?.[1]?.patch; if (pt) patches.push(pre === 'A' ? [pt[0], pt[1], DARK] : pt); const blue = pre === 'A' && m.name === 'eye', e = blue ? new THREE.Color('#10508f').multiplyScalar(.55) : m.emissive.clone().multiplyScalar(m.emissiveIntensity); // Big Bear has blue eyes
       parts.push({ g: o.geometry, m: M, j: i, c: blue ? new THREE.Color('#3d9df0') : pre === 'A' && SKIN[m.name] || m.color, aK: [K && !(pre === 'A' && pt) ? BKINDS.indexOf(K[0]) + 1 : 0, s, k / s, pt ? patches.length : 0], aM: [m.roughness, m.metalness], aE: [e.r, e.g, e.b] }); if (K && !BKINDS.includes(K[0])) console.error('bear kind ' + K[0]);
     }
+    const joint = (n, p) => { const q = new THREE.Object3D(); q.name = pre + '_' + n; p.add(q); this.p[n] = q; return joints.push(q) - 1; }, headJ = joints.indexOf(this.p.head), muzzleJ = joint('muzzle', this.p.head), eyesJ = joint('eyes', this.p.head), clawJ = { armL: joint('clawL', this.p.armL), armR: joint('clawR', this.p.armR) }; for (const q of parts) { const n = joints[q.j].name.slice(2); if (clawJ[n]) q.j = clawJ[n]; } // what act.js can fold away
     if (joints.length > JN) console.error('bear: too many joints'); const R = new Joints(this.root, joints), J = R.J, ball = new THREE.Sphere(new THREE.Vector3(0, .8 * this.scale, 0), 2.6 * this.scale); this.joints = R;
     const mesh = (g, m, name, order) => { const o = new THREE.Mesh(g, m); g.boundingSphere = ball; o.name = name; o.castShadow = o.receiveShadow = true; o.renderOrder = order; o.customDepthMaterial = DM; R.add(o); return o; }, DM = depthMat(J);
     // vertex colours of the model are kept for the coat only; the hard parts have flat colours
-    this.hard = mesh(bend(join(parts, { aK: 4, aM: 2, aE: 3 }), joints), seeThrough(paintMix(new THREE.MeshStandardMaterial({ name: 'bearparts', vertexColors: true, alphaToCoverage: true }), BKINDS, { ...JOINT, uniforms: { uJ: J }, patches, glow: true, cheeks: pre === 'A' ? DARK : null })), 'hard', 0); this.hard.castShadow = false;
+    const hardMat = J => seeThrough(paintMix(new THREE.MeshStandardMaterial({ name: 'bearparts', vertexColors: true, alphaToCoverage: true }), BKINDS, { ...JOINT, uniforms: { uJ: J }, patches, glow: true, cheeks: pre === 'A' ? DARK : null })), hardG = bend(join(parts, { aK: 4, aM: 2, aE: 3 }), joints), toe = pre === 'A' ? [.80, .765, .70] : (() => { const g = fur.find(q => joints[q.j] === this.p.armL).g, C = g.attributes.color, P = g.attributes.position, m = [0, 0, 0]; let n = 0; for (let i = 0; i < P.count; i++) if (P.getY(i) < -.45) { n++; m[0] += C.getX(i); m[1] += C.getY(i); m[2] += C.getZ(i); } return m.map(v => v / n); })();
+    this.acting = new Acting(this, { hard: hardG, headJ, muzzleJ, eyesJ, JN, material: hardMat, coat: (J, uN) => seeThrough(furMaterial(pre === 'B' ? 3.7 : 5.6, J, shared, uN, this.uWet, this.uFine)), fur: toe, mesh: (g, m, name, order) => { const o = mesh(g, m, name, order); if (name === 'toes') o.layers.set(1); return o; } });
+    this.hard = mesh(hardG, hardMat(J), 'hard', 0); this.hard.castShadow = false;
     // each in three versions: near the lens, usual, and small in the picture
     const T3 = (g, a) => { const o = thin(g, a); return o.index.count ? o : g; }, fit = k => bend(join(parts.map(q => ({ ...q, g: k > 9 && q.g.userData.lite || T3(q.g.userData.lite || q.g, Math.max(.004, q.g.boundingSphere.radius / k)) })), { aK: 4, aM: 2, aE: 3 }), joints); for (const q of parts) q.g.boundingSphere || q.g.computeBoundingSphere(); this.hards = [this.hard.geometry, fit(15), fit(6)]; for (const g of this.hards) { g.boundingSphere = ball; letGo(g, 'position', 'aJ', 'index'); }
     const coat = (a, b, more = []) => bend(join([...fur.map(q => ({ ...q, g: a ? thin(q.g, q.aF[1] ? a : b) : q.g })), ...more], { aF: 2 }), joints), shells = g => { const o = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = ball; return o; };
@@ -211,8 +216,9 @@ export class Bear {
   // Fewer shells when the coat is small on screen: about 1.25 shells for each pixel of fur length, so the gaps stay under a pixel.
   // px: pixels per radian of view (buffer height / 2 / tan(fov / 2)). Steps of two with a dead band, so it does not flicker.
   lod(cam, px) {
+    this.acting.late(); if (this.pre === 'A') people();
     { const v = this.uSee.value, on = v < .995; for (const [o, a, b] of [[this.hard, 0, 800], [this.furs[0], -1, 801], [this.skin, -2, 802]] /* from the front to the back: each dot is mixed in once, no patches of skin under the fur */) { const m = o.material; o.renderOrder = on ? b : a; m.blendSrc = on ? THREE.ConstantAlphaFactor : THREE.OneFactor; m.blendDst = on ? THREE.OneMinusConstantAlphaFactor : THREE.ZeroFactor; m.blendAlpha = on ? v : 1; } }
-    const d = Math.max(.3, cam.position.distanceTo(this.root.position) - 1.3 * this.scale), want = Math.min(this.furMax, Math.max(6, Math.ceil(this.furLen / d * px * 1.25) + 3)), n = this.furN.value, g = this.geos, c = this.furs[0], ppm = px / d, was = this.fine, k = LITE ? 1 : .13, i = this.fine = ppm > 1150 * k * (was < 1 ? 1 : 1.2) ? 0 : ppm > 460 * k * (was < 2 ? 1 : 1.2) ? 1 : 2, wh = this.fineH, h = this.fineH = i === 0 ? 0 : ppm > 170 * k * (wh < 2 ? 1 : 1.2) ? 1 : 2; if (i !== was) c.geometry = g[i]; if (h !== wh) this.hard.geometry = this.hards[h]; // pixels per metre
+    const d = Math.max(.3, cam.position.distanceTo(this.root.position) - 1.3 * this.scale), want = Math.min(this.furMax, Math.max(6, Math.ceil(this.furLen / d * px * 1.25) + 3)), n = this.furN.value, g = this.geos, c = this.furs[0], ppm = px / d, was = this.fine, k = LITE ? 1 : .13, i = this.fine = ppm > 1150 * k * (was < 1 ? 1 : 1.2) ? 0 : ppm > 460 * k * (was < 2 ? 1 : 1.2) ? 1 : 2, wh = this.fineH, h = this.fineH = i === 0 || this.acting.on ? 0 : ppm > 170 * k * (wh < 2 ? 1 : 1.2) ? 1 : 2; if (i !== was) c.geometry = g[i]; if (h !== wh) this.hard.geometry = this.hards[h]; // pixels per metre
     { const R = this.joints, on = LITE && !window.__whole; cam.updateMatrixWorld(); R.cam = on ? cam : null; R.near = d < 1.6; if (this.sided !== on || i !== was || h !== wh) { this.sided = on; for (let k = 0; k < 3; k++) { const a = on && (k === i || k === 1), b = on && k === h; if (this.sideC[k].on && !a || !on) this.sideC[k].all(); if (this.sideH[k].on && !b || !on) this.sideH[k].all(); this.sideC[k].on = a; this.sideH[k].on = b; } } }
     if (want === n || (want < this.furMax && Math.abs(want - n) < 2)) return; this.furN.value = want; for (const f of this.furs) f.count = want;
   }
@@ -220,6 +226,7 @@ export class Bear {
   // Springs [value, speed, stiffness, damping] make things follow late: body lean, squash, hat, bag, backpack, ears.
   spring(i, goal, dt) { const S = this.S, v = S[i], a = (goal - v) * S[i + 2] - S[i + 1] * S[i + 3]; S[i + 1] += a * dt; return S[i] = v + S[i + 1] * dt; }
   animate(dt, t) {
+    this.acting.beat(dt);
     const s = this.scale, P = this.p, rig = this.rig;
     if (this.lying) { const b = Math.sin(t * 1.3 + s * 4); rig.rotation.x = -Math.PI / 2; rig.position.x = 0; rig.position.y = .50 * s; rig.scale.set(s, s, s * (1 + b * .012)); P.body.rotation.set(0, 0, 0); P.armL.rotation.set(0, 0, .5); P.armR.rotation.set(0, 0, -.5); P.legL.rotation.set(0, 0, .1); P.legR.rotation.set(0, 0, -.1); P.head.rotation.set(0, b * .04, 0); return; }
     if (this.sit && t - (this.sit.beat ?? t) > .6) unseat(this); /* nobody leads this bear any more, it is in the menu */
