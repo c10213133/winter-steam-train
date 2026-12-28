@@ -5,7 +5,7 @@ def T3(L,a,b,c): return (int(round(a*FINE)) if isinstance(a,int) and a>=10 else 
 def hang(M,y0,length,amt=1.): M.L=np.maximum(M.L,amt*ss(y0,y0-length,M.V[:,1])); return M   # how much of it swings
 CUR=dict(L=0,hem=None)   # the version that is being made, and how far down the top reaches
 # ---------- hands: the left one, wrist at 0, fingers down (-y), palm towards the body (-x), thumb in front (+z) ----------
-FING=[(.0295,.0690,.0100,.05),(.0102,.0760,.0102,.01),(-.0095,.0710,.0098,-.03),(-.0275,.0570,.0088,-.08)]   # z, length, radius, spread
+FING=[(.0275,.0760,.0088,.05),(.0095,.0840,.0090,.01),(-.0088,.0780,.0086,-.03),(-.0255,.0610,.0076,-.08)]   # z, length, radius, spread
 POSE=dict(relax=dict(c=[(.22,.38,.25),(.30,.46,.30),(.36,.52,.34),(.42,.55,.36)],th=(.40,.10,.25)),grip=dict(c=[(1.05,1.30,.75),(1.15,1.35,.8),(1.2,1.4,.85),(1.25,1.4,.9)],th=(.05,1.05,.65)),
  flat=dict(c=[(.03,.05,.04)]*4,th=(.10,.02,.05)),hold=dict(c=[(.55,.80,.45),(.62,.85,.5),(.70,.9,.5),(.75,.9,.5)],th=(.10,.62,.35)),mudra=dict(c=[(.55,.75,.35),(-.28,-.18,-.22),(-.34,-.24,-.24),(-.42,-.28,-.26)],th=(.15,.75,.30)))
 # things a hand closes round, as distance fields in the space of the left hand (palm towards -x, thumb side +z)
@@ -45,16 +45,16 @@ class Hand:
         if p['th'] is None: # the thumb comes round from the other side
             f=p['f']; best=(9,None); tip=s.f[0][0][-1]
             for o in np.linspace(-1.2,1.,7):
-                for x in np.linspace(-.2,1.4,9):
+                for x in np.linspace(-.2,2.0 if pose=='cup' else 1.4,9 if pose!='cup' else 12):
                     for b1 in np.linspace(-.3,1.4,9):
                         for b2 in np.linspace(-.2,1.2,6):
-                            T=np.array(thumb(o,b1,b2,x)); Q=np.concatenate([T[i]+(T[i+1]-T[i])*np.linspace(0,1,5)[:,None] for i in range(3)]); g=f(Q)-.0118*slim; e=3e4*(np.minimum(g[3:],0)**2).sum()+3e3*max(0,g[-1])**2+1e3*max(0,g[9])**2+.02*(b1*b1+b2*b2+x*x*.5)+(.02 if b1*b2<0 else 0)
+                            T=np.array(thumb(o,b1,b2,x)); Q=np.concatenate([T[i]+(T[i+1]-T[i])*np.linspace(0,1,5)[:,None] for i in range(3)]); g=f(Q)-.0118*slim; e=3e4*(np.minimum(g[3:],0)**2).sum()+3e3*max(0,g[-1])**2+1e3*max(0,g[9])**2+.02*(b1*b1+b2*b2+x*x*.5)+(.02 if b1*b2<0 else 0)+(4e3*max(0,T[-1][2]-.022)**2 if pose=='cup' else 0)
                             if e<best[0]: best=(e,T)
             pts=list(best[1])
         else: pts=thumb(*p['th'])
-        s.th=(np.array(pts),.0122*slim); c=np.cross(pts[1]-pts[0],pts[3]-pts[1]); s.tup=nrm(c) if np.linalg.norm(c)>1e-5 else A(1,0,-.5)
+        s.th=(np.array(pts),.0108*slim); c=np.cross(pts[1]-pts[0],pts[3]-pts[1]); s.tup=nrm(c) if np.linalg.norm(c)>1e-5 else A(1,0,-.5)
     def sdf(s,p):
-        d=ell(p,(.000,-.048,-.001),(.0145*s.slim,.050,.0415*s.slim)); d=smin(d,ell(p,(.0005,-.082,.001),(.0115,.020,.0400*s.slim)),.012); d=smin(d,ell(p,(-.0065,-.045,.024),(.0125,.032,.0165)),.014); d=smin(d,ell(p,(-.006,-.050,-.026),(.0110,.032,.0135)),.012); d=smin(d,cap(p,(0,.012,0),(0,-.020,0),.0215*s.slim,.0200*s.slim)+.0*p[:,0],.016)
+        d=ell(p,(.000,-.048,-.001),(.0120*s.slim,.050,.0385*s.slim)); d=smin(d,ell(p,(.0005,-.082,.001),(.0098,.020,.0365*s.slim)),.010); d=smin(d,ell(p,(-.0060,-.045,.022),(.0112,.032,.0150)),.014); d=smin(d,ell(p,(-.0050,-.050,-.024),(.0095,.032,.0120)),.012); d=smin(d,cap(p,(0,.012,0),(0,-.020,0),.0215*s.slim,.0200*s.slim)+.0*p[:,0],.016)
         for P,r in s.f+[s.th]:
             for i in range(len(P)-1): d=smin(d,cap(p,P[i],P[i+1],r*(1.0 if i<2 else .95-.05*i),r*(.97 if i<1 else .90-.05*i)),.0055)
         return d
