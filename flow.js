@@ -25,10 +25,10 @@ export function dayDone(id, { save, S, DAYS, LEVELS, start }) {
   const pic = S.album.filter(p => p.n !== 'Travel snap').at(-1) || S.album.at(-1); if (pic) (save.pics ||= {})[id] = pic.u; // one picture per day for the last page
   let b = $('eX'); if (!b) { b = document.createElement('button'); b.id = 'eX'; b.className = 'btn'; $('eD').before(b); }
   const i = DAYS.findIndex(d => d.id === id), n = DAYS[i + 1]; b.hidden = !n?.open; $('eD').classList.toggle('alt', !!n?.open);
-  if (n) { b.textContent = 'Go to ' + n.d; b.onclick = () => start(false, n.id, 0); return b; }
+  if (n) { b.textContent = 'Next: ' + n.title; b.onclick = () => start(false, n.id, 0); return b; }
   if (DAYS.length === 1) return $('eD'); // a trip of one day keeps its own numbers and all its pictures
   // the last page: the trip in numbers and one picture of every day
   const all = Object.keys(LEVELS), won = all.filter(k => save.done[k]), sum = f => won.reduce((a, k) => a + (save.done[k][f] || 0), 0), tot = all.reduce((a, k) => a + LEVELS[k].stamps, 0);
-  $('res').innerHTML = [['Days travelled', `${won.length} / ${all.length}`], ['Stars', `${sum('stars')} / ${all.length * 3}`], ['Travel stamps', `${sum('stamps')} / ${tot}`]].map(r => `<div>${r[0]}<b>${r[1]}</b></div>`).join('');
+  $('res').innerHTML = [['Parts of the day', `${won.length} / ${all.length}`], ['Stars', `${sum('stars')} / ${all.length * 3}`], ['Travel stamps', `${sum('stamps')} / ${tot}`]].map(r => `<div>${r[0]}<b>${r[1]}</b></div>`).join('');
   const F = DAYS.filter(d => save.pics?.[d.id]).map(d => { const f = document.createElement('figure'), im = new Image(); im.src = save.pics[d.id]; im.alt = d.title; f.append(im, d.d); return f; }); if (F.length) $('alb').replaceChildren(...F); return $('eD');
 }

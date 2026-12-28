@@ -118,3 +118,5 @@ let puffAt = 0, puffN = 0; export function chuff(v, near = 1) {
   const s = [1, .74, .88, .66][puffN++ % 4] * (.9 + .2 * Math.random()), load = v < 6 ? 1 : v < 9 ? .72 : .5, k = near * s * load, L = Math.min(.42, gap * 1.5), u = t + .01;
   puff(u, L * .8, .55 * k, 150 + v * 5, .9, 'lowpass', .012); puff(u, L, .30 * k, 430 + v * 16, .8, 'bandpass', .014); if (!inside_) { puff(u + .01, Math.min(.5, gap * 1.9), .075 * k, 1900, .5, 'bandpass', .03); if (v < 5) puff(u + .06, .5, .035 * k, 4200, .4, 'highpass', .12); }
 }
+// a bus says hello: one short, round note
+export function toot(a = 1) { if (!ctx || ctx.state !== 'running') return; const t = ctx.currentTime; for (const [f, v] of [[392, .10], [494, .09], [988, .015]]) for (const d of [-4, 3]) { const o = tone(f, t, .34, v * .5 * a, 'square', sfx), b = o.detune; b.value = d; } hiss(t, .05, .05 * a, 1200); }

@@ -36,7 +36,7 @@ export const SONGS = {
   guard: { bpm: 156, key: -3, sc: 'min', ch: ['0m 0m 8M 7M', '5m 0m 7M 7M'], a: ['1 1 5 . 4 3 4 .', '5 . 3 . 1 . - .', '6 6 8 . 6 5 6 .', '7 . 5 . 7 . - .'], b: ['8 . 6 4 . 6 8 .', '8 . 5 3 . 5 8 .', '9 . 7 5 . 7 9 .', '9 . 9 . 11 . - .'], lead: 'brass', lead2: 'saw', comp: ['pizz', '#.#.#.#.#.#.#.#.'], bass: 'R.R.8.R.R.R.8.R.', k: 'x.....x.x.......', s: '....x.......x.xx', h: 'x.o.x.o.x.o.x.o.' },
 };
 const LEVEL = { dawn: 1.1, stars: 1.2, city: 0.86, journey: 0.65, lounge: 0.78, market: 0.65, evening: 0.93, cruise: 0.65, party: 0.66, temple: 1.3, ruins: 0.84, river: 0.97, dinner: 0.92, spa: 1.4, safari: 0.66, alley: 0.89, neon: 0.61, deck: 0.76, reef: 0.98, deep: 1.35, whale: 0.93, pool: 0.68, sunset: 1.05, cafe: 1.48, sky: 0.75, home: 1.0, cook: 0.76, sneak: 0.94, guard: 0.58 }; // evens out the loudness
-export const SCENE = { menu: 'home', kushiro: 'cafe', ride: 'journey', shibecha: 'dawn', bite: 'cook' }; // place -> song (a key of SONGS); a zone may also name one with zone.tune
+export const SCENE = { menu: 'home', kushiro: 'cafe', ride: 'journey', shibecha: 'dawn', market: 'cafe', stop: 'dawn', bus: 'journey', mashu: 'dawn', io: 'journey', falls: 'home', bite: 'cook' }; // place -> song (a key of SONGS); a zone may also name one with zone.tune
 const FORMS = ['IAABASBAK', 'IABASABSK', 'IAABSAKBA'], HZ = n => 220 * 2 ** (n / 12), parse = c => { const m = /^(\d+)(.+)$/.exec(c); return { r: +m[1], q: QU[m[2]] }; };
 export function makePlayer(ctx, out, seed) {
   let R = seed || (Date.now() & 0xffff) | 1; const rnd = () => (R = R * 16807 % 2147483647) / 2147483647;
