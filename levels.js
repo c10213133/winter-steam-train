@@ -29,10 +29,38 @@ REG.io = { json: 'io.json', size: 94158, build: () => import('./day1.js').then(m
 // falls: models of falls.js. build_falls.py
 REG.falls = { json: 'falls.json', size: 57027, build: () => import('./day1.js').then(m => m.kitMore) }; N2.push('falls');
 // .
+const N21 = ['snow', 'coach'], N22 = ['snow'], N23 = ['snow']; // Day 2: morning, afternoon, evening
+// sendai: models of sendai.js. build_sendai.py
+REG.sendai = { json: 'sendai.json', size: 70518, build: () => import('./day1.js').then(m => m.kitMore) }; N21.push('sendai');
+// .
+// ginzan: models of ginzan.js. build_ginzan.py
+REG.ginzan = { json: 'ginzan.json', size: 143308, build: () => import('./day1.js').then(m => m.kitMore) }; N21.push('ginzan');
+// .
+// inn: models of inn.js. build_inn.py
+REG.inn = { json: 'inn.json', size: 95261, build: () => import('./day1.js').then(m => m.kitMore) }; N22.push('inn', 'coach');
+// .
+// ropeway: models of ropeway.js. build_ropeway.py
+REG.ropeway = { json: 'ropeway.json', size: 167310, build: () => import('./day1.js').then(m => m.kitMore) }; N22.push('ropeway');
+// .
+// juhyo: models of juhyo.js. build_juhyo.py
+REG.juhyo = { json: 'juhyo.json', size: 157425, build: () => import('./day1.js').then(m => m.kitMore) }; N22.push('juhyo');
+// .
+// arcade: models of arcade.js. build_arcade.py
+REG.arcade = { json: 'arcade.json', size: 103576, build: () => import('./day1.js').then(m => m.kitMore) }; N23.push('arcade');
+// .
+// tongue: models of tongue.js. build_tongue.py
+REG.tongue = { json: 'tongue.json', size: 128808, build: () => import('./day1.js').then(m => m.kitMore) }; N23.push('tongue');
+// .
 // one line for every day. The id is the name of its files: day2 -> day2_data.js, day2.js (zones.py and the tests rely on it)
 import { LEVEL as L0, TALK as T0, FOOD as F0 } from './day0_data.js';
 import { LEVEL as L2, TALK as T2, FOOD as F2 } from './day2_data.js';
 import { LEVEL as L1, TALK as T1, FOOD as F1 } from './day1_data.js';
+import { LEVEL as L21, TALK as T21, FOOD as F21 } from './day21_data.js';
+import { LEVEL as L22, TALK as T22, FOOD as F22 } from './day22_data.js';
+import { LEVEL as L23, TALK as T23, FOOD as F23 } from './day23_data.js';
+addDay('day21', { needs: N21, build: () => import('./day21.js').then(m => m.buildDay21) }, { level: L21, talk: T21, food: F21 });
+addDay('day22', { needs: N22, build: () => import('./day22.js').then(m => m.buildDay22) }, { level: L22, talk: T22, food: F22 });
+addDay('day23', { needs: N23, build: () => import('./day23.js').then(m => m.buildDay23) }, { level: L23, talk: T23, food: F23 });
 addDay('day0', { needs: N0, build: () => import('./day0.js').then(m => m.buildDay0) }, { level: L0, talk: T0, food: F0 });
 addDay('day2', { needs: N2, build: () => import('./day2.js').then(m => m.buildDay2) }, { level: L2, talk: T2, food: F2 });
 addDay('day1', { needs: ['inside', 'snow', 'beasts'], build: () => import('./day1.js').then(m => m.buildDay1) }, { level: L1, talk: T1, food: F1 });

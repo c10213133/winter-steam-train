@@ -15,15 +15,29 @@ export const SHOTS = {
   shibecha: { first: { t: 5, p: [[-8.8, -.3, -30.5], [-8.0, .7, -31.2], [-6.9, 2.0, -32]], l: [[-5.0, 1.7, -20], [-4.9, 2.2, -20], [-4.4, 2.0, -18]], lens: [38, 42], wide: 12 }, t: 3.8, p: [[.3, 3.2, -8.6], [.2, 2.7, -6]], l: [[-6, 2.4, 14], [-2.5, 1.7, 12]], lens: [50, 52] },
   // the market
   market: { first: { t: 5.6, p: [[-10.5, 1.3, 38.5], [-8.6, 1.5, 35], [-5.6, 1.7, 30.5]], l: [[2.5, 4.6, 17], [1.8, 4.2, 17], [.8, 3.1, 17]], lens: [44, 46], wide: 14 }, t: 4.6, p: [[-1.1, 1.35, -.4], [-.5, 1.9, -2.6]], l: [[-1.9, 1.0, 3.6], [-.6, 1.3, 7]], lens: [44, 52] }, // the front in the morning light, then along the ice into the hall
+  // lunch: the house in the snow, then past the fire into the room
+  inn: { first: { t: 5.6, p: [[-14, 2.6, 122], [-11, 3.0, 119.5], [-6.5, 2.7, 115.5]], l: [[1.5, 3.4, 102], [.8, 3.2, 102], [0, 2.0, 103]], lens: [38, 42], wide: 14 }, t: 4.8, p: [[1.1, 1.5, 10.6], [.7, 1.75, 6.4], [.2, 2.3, 1.5]], l: [[0, 1.15, 7.9], [0, 1.0, 7.8], [0, 1.0, 7.4]], lens: [40, 50] },
   // the bus
   stop: { first: { t: 6, p: [[14, 9.5, 19], [11.5, 7.2, 17.5], [8, 4.6, 15]], l: [[-1, 3.2, -12], [-1.5, 2.6, -11], [-3, 2.2, -8]], lens: [40, 46], wide: 14 }, t: 4.6, p: [[3.4, 1.5, 4.2], [3.3, 1.9, 1.4], [1.6, 2.4, -2.2]], l: [[-.4, 1.0, .4], [-.2, 1.2, 3], [.2, 1.4, 8]], lens: [46, 52] },
   bus: { first: { t: 5.6, p: [[4.2, -.1, -36], [4.4, .2, -28], [4.9, 1.0, -18]], l: [[.3, .9, -2], [.2, .8, -2], [.2, .7, -1]], lens: [22, 36], wide: 13 }, t: 4.4, p: [[-.3, 1.80, -3.1], [-.1, 1.78, -2.8]], l: [[1.1, 1.0, 1.2], [.2, 1.1, 5]], lens: [50, 54] },
+  // Sendai in the morning: low over the slabs past the pigeons to the station in the first sun, then down behind the bears
+  sendai: { first: { t: 6, p: [[-8.9, .45, 6.2], [-7.0, .9, 8.6], [-3.6, 2.6, 11.4]], l: [[-1, 4.2, -12], [0, 5.6, -20], [0, 6.6, -24]], lens: [46, 50], wide: 14 }, t: 4.6, p: [[4.2, 3.6, -7.5], [1.6, 2.9, -6]], l: [[2.2, 2.6, 16], [1.2, 1.9, 12]], lens: [48, 52] },
+  // the covered street in the evening: from the lantern and the smoke along the fronts, up under the roof; then down behind the bears
+  arcade: { first: { t: 6.2, p: [[-3.6, 1.3, -3.4], [-1.8, 2.0, -.5], [-.6, 4.4, 5]], l: [[-6.0, 2.3, -9.8], [-3.0, 3.0, -14], [0, 5.8, -26]], lens: [40, 50], wide: 14 }, t: 4.6, p: [[2.6, 1.0, 5.6], [1.5, 1.7, 0]], l: [[-1, 1.3, 14], [-.4, 1.5, 16]], lens: [44, 52] },
   // the lake
   mashu: { first: { t: 5.4, p: [[17.2, 1.1, 2.4], [14.2, 2.0, -5.2], [8.5, 6.2, -20], [1, 10.5, -36]], l: [[10.5, 2.4, -9], [5, -9, -60], [0, -36, -210], [-12, -24, -330]], lens: [46, 50, 52], wide: 12 }, t: 4.6, p: [[3.4, 6.4, -8.5], [1.2, 3.8, -6.6]], l: [[-.6, 2.4, 16], [-.2, 2.0, 12]], lens: [48, 52] }, // out of the frosted birches, over the rim, and there is all the blue; then down behind the bears
   // the smoking mountain
   io: { first: { t: 6.6, p: [[-7.6, 2.1, -14.5], [-5.6, 2.2, -19.5], [-3.6, 2.8, -23.6], [-1.6, 4.4, -25.4]], l: [[1.6, 3.0, -31], [2.2, 3.4, -31.6], [2.6, 5.5, -34], [6, 17, -70]], lens: [38, 42, 50], wide: 12 }, t: 4.6, p: [[4.6, 9.0, -11.5], [1.6, 4.6, -8]], l: [[0, 9, 44], [0, 3, 16]], lens: [48, 52] }, // low over the rubble to the roaring vent, the steam tears open; then down behind the bears
   // the falls at dusk
   falls: { first: { t: 7, p: [[17, -2.9, 62], [14, -1.6, 48], [8.5, 1.6, 30], [5.2, 4.6, 14], [4.2, 5.4, 5]], l: [[7, 4, -10], [5, 6, -20], [4, 9, -34], [3.5, 12, -36], [3.5, 15, -38]], lens: [44, 48, 52], wide: 12 }, t: 4.4, p: [[1.2, 9.5, -13], [.5, 4.4, -8.5]], l: [[1, 15, 30], [.5, 5, 18]], lens: [52, 52] }, // over the drift ice, the wall and the road up to the falls, then down behind the bears
+  // the street of lamps
+  ginzan: { first: { t: 7.4, p: [[1.0, -1.55, 9.5], [.7, -1.0, 4.5], [.2, .9, -1.5], [0, 3.0, -5.2]], l: [[-1.0, 1.0, -8], [-1.6, 2.4, -14], [-1.8, 3.6, -22], [-.4, 2.8, -42]], lens: [48, 50, 46], wide: 12 }, t: 4.8, p: [[2.6, 5.4, -9.5], [.8, 3.5, -7.2]], l: [[-3.4, 3.4, 26], [-1.2, 2.2, 18]], lens: [50, 52] }, // low over the water between the inns, up over the red bridge; then down behind the bears at the bus stop
+  // the cable car
+  ropeway: { first: { t: 6.6, p: [[15.5, 7.6, 2], [14.2, 6.2, 9], [8.6, 3.0, 13.4], [4.4, 1.7, 13.2]], l: [[9, 15, -70], [6, 11, -50], [-1, 5.0, -4], [-2.6, 3.0, 0]], lens: [42, 46, 50], wide: 14 }, t: 4.6, p: [[3.2, 1.6, 3.6], [1.6, 2.6, -2.4]], l: [[-.3, 1.0, .2], [0, 1.6, 9]], lens: [44, 52] }, // skis in their rack, up to the white gable and the mountain behind it, then the two bears
+  cabin: { first: { t: 6.4, p: [[-15, -5.5, 13], [-13, -.5, 8.5], [-8.6, 3.4, 5.4]], l: [[2, -1.5, -10], [.5, .3, -2], [0, 1.2, 0]], lens: [46, 46, 42], wide: 13 }, t: 4.4, p: [[-.9, 1.7, -1.6], [-.3, 1.75, -1.6]], l: [[1.0, 1.1, 1.6], [.2, 1.2, 3]], lens: [52, 54] }, // the crimson cabin comes up out of the mist over the white trees; then inside
+  // the top of Zao
+  juhyo: { first: { t: 6.8, p: [[-2.4, 1.5, -4.2], [.4, 2.6, -1.5], [4.2, 5.6, 2.5], [7.2, 9.4, 6.5]], l: [[-12.4, 3.0, -9.8], [-12, 2.8, -14], [-13, .5, -30], [-18, -3, -60]], lens: [38, 44, 50], wide: 12 }, t: 4.4, p: [[1.4, 6.8, -9], [.6, 3.6, -6.5]], l: [[0, 1.6, 14], [0, 1.8, 14]], lens: [50, 52] }, // from the nose of one of them up over all of them, down to the clouds; then behind the bears
+  tongue: { first: { t: 5.4, p: [[-2.9, 1.5, 1.75], [-1.7, 1.42, 1.2], [-.55, 1.36, .95]], l: [[-.8, 1.1, -1.2], [-.3, 1.08, -1.2], [-.1, 1.05, -1.3]], lens: [44, 42], wide: 12 }, t: 4.2, p: [[-.45, 2.5, -2.9], [-.2, 2.1, -3.6]], l: [[.6, 1.2, 4], [.3, 1.2, 4]], lens: [50, 52] }, // along the counter to the charcoal and the cooks, then down the stairs behind the bears
 };
 
 // Highlights inside a place: the first time the subject of this step is within `near` metres. lens: height of view, push: metres closer.
