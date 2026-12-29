@@ -1,0 +1,26 @@
+// What was bought on the train and goes along: the little engine on Big Bear's strap, the towel round Middle Bear's neck. One mesh and one call each, only there after they were bought.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+const PI = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z);
+const dye = (g, c, f) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const p = g.attributes.position, a = new Float32Array(p.count * 3), k = new THREE.Color(); for (let i = 0; i < p.count; i++) { k.set(f ? f(p.getX(i), p.getY(i), p.getZ(i)) : c); k.toArray(a, i * 3); } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+// the engine looks along +x, hangs from a chain; the ring is at 0,0,0. About 11 cm long
+export function engine() {
+  const L = [], add = (g, c, x = 0, y = 0, z = 0) => { g.translate(x, y, z); L.push(dye(g, c)); }, cyl = (r, l, n = 18, r2 = r) => new THREE.CylinderGeometry(r2, r, l, n), black = '#23262b', dark = '#14161a', red = '#b02a26', gold = '#e0b04a', steel = '#c9cdd2', Y = -.092;
+  add(new THREE.TorusGeometry(.017, .0024, 8, 24), gold, 0, 0, 0); for (let i = 0; i < 3; i++) { const g = new THREE.TorusGeometry(.0062, .0015, 6, 12).scale(.8, 1.25, 1); if (i % 2) g.rotateY(PI / 2); add(g, gold, 0, -.022 - i * .0105, 0); }
+  add(cyl(.0165, .062).rotateZ(PI / 2), black, .012, Y + .030, 0); add(cyl(.0172, .006).rotateZ(PI / 2), dark, .044, Y + .030, 0); add(cyl(.0125, .003).rotateZ(PI / 2), steel, .0485, Y + .030, 0); for (const x of [-.004, .016, .032]) add(cyl(.0170, .0022).rotateZ(PI / 2), gold, x, Y + .030, 0); // boiler with brass bands
+  add(cyl(.0052, .020, 14, .0062), dark, .034, Y + .054, 0); add(cyl(.0072, .0035, 14), dark, .034, Y + .064, 0); add(new THREE.SphereGeometry(.0085, 14, 10).scale(1.25, 1, 1), black, .012, Y + .047, 0); add(new THREE.SphereGeometry(.0048, 12, 8), gold, -.006, Y + .049, 0);
+  add(new THREE.BoxGeometry(.028, .034, .036, 2, 2, 2), black, -.034, Y + .034, 0); add(new THREE.BoxGeometry(.034, .004, .042), dark, -.034, Y + .053, 0); for (const z of [-1, 1]) add(new THREE.BoxGeometry(.013, .012, .001), '#ffe2a0', -.034, Y + .040, z * .0185);
+  add(new THREE.BoxGeometry(.104, .005, .034), red, 0, Y + .011, 0); add(new THREE.BoxGeometry(.004, .009, .038), red, .053, Y + .007, 0); add(cyl(.0052, .004, 14).rotateZ(PI / 2), '#fff3c8', .048, Y + .053, 0);
+  for (const z of [-1, 1]) { for (const x of [-.018, .002, .022]) { add(new THREE.TorusGeometry(.0088, .0018, 8, 20), steel, x, Y + .004, z * .0175); add(cyl(.0082, .003, 18).rotateX(PI / 2), red, x, Y + .004, z * .0170); add(cyl(.0024, .006, 10).rotateX(PI / 2), steel, x, Y + .004, z * .0185); } add(cyl(.0056, .004, 14).rotateX(PI / 2), red, .042, Y + .001, z * .0170); add(cyl(.0056, .004, 14).rotateX(PI / 2), red, -.040, Y + .001, z * .0170); add(new THREE.BoxGeometry(.046, .0026, .002), steel, .004, Y + .001, z * .0212); add(cyl(.006, .015, 12).rotateZ(PI / 2), dark, .042, Y + .009, z * .0170); }
+  const g = mergeGeometries(L); g.computeBoundingSphere(); return g;
+}
+// a soft towel, rolled once round the neck, both ends in front: cream, blue at the ends, with one small crane-white line. r: half the width of the neck
+export function towel(r) {
+  const n = 72, m = 14, pos = [], idx = [], col = [], k = new THREE.Color();
+  const path = []; for (let i = 0; i <= 26; i++) { const a = .30 + (2 * PI - .60) * i / 26; path.push(V(Math.sin(a) * r, .10 * r * (1 - Math.cos(a)) , Math.cos(a) * r * (Math.cos(a) < 0 ? .80 : .96))); } // round the back of the neck
+  path.unshift(V(.34 * r, -.62 * r, 1.30 * r), V(.33 * r, -.28 * r, 1.20 * r)); path.push(V(-.36 * r, -.30 * r, 1.19 * r), V(-.40 * r, -.78 * r, 1.33 * r)); const c = new THREE.CatmullRomCurve3(path, false, 'centripetal'), p = V(), t = V(), o = V(), s = V(), up = V();
+  for (let i = 0; i <= n; i++) { const u = i / n; c.getPointAt(u, p); c.getTangentAt(u, t); o.set(p.x, .25 * r, p.z).normalize(); s.crossVectors(t, o).normalize(); up.crossVectors(s, t).normalize(); const e = Math.min(u, 1 - u), end = Math.min(1, e / .012), wide = r * (.21 + .06 * Math.max(0, 1 - e / .16)), thick = r * (.12 - .07 * Math.max(0, 1 - e / .16)) * (.35 + .65 * end);
+    for (let j = 0; j < m; j++) { const a = j / m * 2 * PI, x = Math.cos(a), y = Math.sin(a), q = 1 + .07 * Math.sin(a * 3 + u * 34) + .03 * Math.sin(u * 150 + j * 2); pos.push(p.x + s.x * wide * x * q + up.x * thick * y * q, p.y + s.y * wide * x * q + up.y * thick * y * q, p.z + s.z * wide * x * q + up.z * thick * y * q); k.set(e < .055 ? '#2f7f95' : e < .066 ? '#f7f3e8' : e < .080 ? '#2f7f95' : '#f3ecdc').multiplyScalar(.94 + .06 * Math.sin(u * 230 + j * 2.6)); col.push(k.r, k.g, k.b); } }
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + (j + 1) % m; idx.push(a, b, a + m, b, b + m, a + m); } for (const [q, f] of [[0, 1], [n * m, 0]]) for (let j = 1; j < m - 1; j++) f ? idx.push(q, q + j + 1, q + j) : idx.push(q, q + j, q + j + 1);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}

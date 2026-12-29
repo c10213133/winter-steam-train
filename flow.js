@@ -2,7 +2,7 @@ import * as THREE from 'three';
 // What happens after a step (a burst of paper stars, a hop, a line) and after a day (next day in one tap, the album of the whole trip).
 const $ = i => document.getElementById(i);
 let stars = null;
-function burst(scene, x, y, z) { // one draw call; the stars move in the shader, so a phone has nothing to calculate
+export function burst(scene, x, y, z) { // one draw call; the stars move in the shader, so a phone has nothing to calculate
   if (!stars) {
     const n = 26, dir = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color(), pal = ['#ffd24a', '#f2571e', '#5fc6cf', '#fffdf8', '#e77fb0'];
     for (let i = 0; i < n; i++) { const a = i * 2.4, r = .5 + (i % 5) * .22; dir.set([Math.cos(a) * r, 2.6 + (i % 7) * .28, Math.sin(a) * r], i * 3); c.set(pal[i % 5]); col.set([c.r, c.g, c.b], i * 3); }
@@ -11,6 +11,7 @@ function burst(scene, x, y, z) { // one draw call; the stars move in the shader,
       fragmentShader: 'varying vec3 c;varying float a;varying float r;void main(){vec2 p=gl_PointCoord-.5;float k=atan(p.y,p.x)+r;float s=.30+.13*cos(k*5.);if(length(p)>s||a<.02)discard;gl_FragColor=vec4(c,a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
     stars = new THREE.Points(g, m); stars.frustumCulled = false; stars.layers.set(1); stars.userData.live = true; stars.renderOrder = 5; scene.add(stars); stars.onBeforeRender = r => { const t = (performance.now() - stars.t0) / 1000; m.uniforms.t.value = t; m.uniforms.h.value = r.domElement.height; if (t > 1.4) stars.visible = false; };
   }
+  if (y === undefined) { stars.visible = false; return stars; } // only made, to be got ready
   stars.position.set(x, y, z); stars.t0 = performance.now(); stars.visible = true;
 }
 // after a step. Returns how long the scene should stay before it changes (ms), so the last line of a place can be read.

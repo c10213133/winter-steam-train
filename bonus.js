@@ -4,6 +4,8 @@
 // start, at most three extra draw calls, no allocation while playing. Coins buy nothing: they unlock small things to wear. The little joys: joys.js
 import * as THREE from 'three';
 import { installJoys } from './joys.js';
+import { engine, towel } from './carry.js';
+import { burst } from './flow.js';
 const RIDE = new Set(['trail', 'runaway', 'five']);
 const PI = Math.PI, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a);
 export const WEAR = [['flower', 'Red camellia', 8], ['shades', 'Snow glasses', 20], ['lei', 'Red knitted scarf', 36], ['crown', 'Golden crown', 60]];
@@ -59,11 +61,14 @@ export function installBonus({ scene, camera, renderer, api, save, store, big, c
     W.lei = new THREE.Group(); b.p.body ? b.p.body.add(W.lei) : b.rig.add(W.lei); { // a knitted scarf: a thick ring that sits on the shoulders, two ends in front, cream stripes and fringes
       const R = r * .80, par = W.lei.parent; par.updateWorldMatrix(true, false); const pos = new THREE.Vector3(c.x, hb.min.y + s.y * .10, c.z).applyMatrix4(H.matrixWorld).applyMatrix4(new THREE.Matrix4().copy(par.matrixWorld).invert()), red = tint(M.soft, '#a92c2a'), cream = tint(M.soft, '#fff1da'), knit = (g, n, a) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const q = 1 + a * Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * n); p.setXYZ(i, p.getX(i) * q, p.getY(i), p.getZ(i) * q); } g.computeVertexNormals(); return g; };
       const ring = mesh(knit(new THREE.TorusGeometry(R, r * .23, 12, 64).rotateX(PI / 2), 32, .018), red, W.lei); ring.scale.set(1, 1.15, .94); ring.rotation.x = .10; for (const [q, l, x] of [[-.10, .95, .20], [.12, .72, .02]]) { const e = new THREE.Group(); W.lei.add(e); e.position.set(r * x, -r * .10, R * .98 + r * .30); e.rotation.set(-.20, 0, q); mesh(new THREE.BoxGeometry(r * .34, r * l, r * .10, 6, 1, 1).translate(0, -r * l / 2, 0), red, e); for (const y of [.62, .80]) mesh(new THREE.BoxGeometry(r * .35, r * .07, r * .108).translate(0, -r * l * y, 0), cream, e); for (let i = 0; i < 5; i++) mesh(new THREE.CylinderGeometry(r * .022, r * .028, r * .16, 5).translate((i - 2) * r * .075, -r * l - r * .07, 0), i % 2 ? red : cream, e); } W.lei.position.copy(pos); }
+    W.bought = new THREE.Group(); (b.p.body || b.rig).add(W.bought); { const m = tint(b === big ? M.gloss : M.soft, '#ffffff', { vertexColors: true }); if (b === big) { mesh(engine(), m, W.bought); W.bought.position.set(.205, .47, .405); W.bought.scale.setScalar(1.15); } else { mesh(towel(r * .96), m, W.bought); W.bought.position.copy(W.lei.position); } } // things from the shop on the train (carry.js)
     for (const k in W) { W[k].visible = false; W[k].traverse(o => { if (o.isMesh) { if (!mats.includes(o.material)) { o.material.userData.c = o.material.color.clone(); mats.push(o.material); } } }); } return W;
   });
+  const has = i => { const S = api.S; if (!S) return false; if (S.bag?.length && save.things !== S.bag.join()) { save.things = S.bag.join(); store(); } const L = S.bag || (S.id === 'day2' || S.level === 'day2' ? (save.things || '').split(',').map(Number) : null); return !!L && L.includes(i ? 2 : 1); };
   let hatOff = false, dim = -1;
   function dress(show) { // called each frame: only touches what changed
-    const k = show ? save.wear : ''; for (let i = 0; i < 2; i++) for (const n in wear[i]) { const on = n === k && (i ? cub : big).uSee.value > .55; if (wear[i][n].visible !== on) wear[i][n].visible = on; }
+    const k = show ? save.wear : ''; for (let i = 0; i < 2; i++) for (const n in wear[i]) { const on = (n === 'bought' ? show && has(i) && !(i && k === 'lei') : n === k) && (i ? cub : big).uSee.value > .55; if (wear[i][n].visible !== on) wear[i][n].visible = on; }
+    if (wear[0].bought.visible && big.p.backpack) { const q = big.p.backpack.rotation, w = wear[0].bought.rotation; w.z += (q.z * 2.2 - w.z) * .12; w.x += (q.x * 1.6 - .06 - w.x) * .12; }
     if (big.hat) { const c = k === 'crown'; if (c) { big.hat.visible = false; hatOff = true; } else if (hatOff) { hatOff = false; if (show && !api.zone?.dive) big.hat.visible = true; } }
     const n = Math.round((1 - .45 * (api.world().night || 0)) * 20) / 20; if (n !== dim) { dim = n; for (const m of mats) m.color.copy(m.userData.c).multiplyScalar(n); }
   }
@@ -127,6 +132,6 @@ export function installBonus({ scene, camera, renderer, api, save, store, big, c
   }
   // every program of these things (and only of these) is made ready one at a time, just after the menu shows, so nothing hitches later
   for (const o of ALL) o.visible = false;
-  async function ready(target) { for (const o of [...ALL, ...joys.parts, ...wear.flatMap(W => Object.values(W))]) { const old = renderer.getRenderTarget(); renderer.setRenderTarget(target); try { renderer.compile(o, camera, scene); } catch { } finally { renderer.setRenderTarget(old); } await new Promise(r => setTimeout(r, 30)); } }
+  async function ready(target) { for (const o of [burst(scene), ...ALL, ...joys.parts, ...wear.flatMap(W => Object.values(W))]) { const old = renderer.getRenderTarget(); renderer.setRenderTarget(target); try { renderer.compile(o, camera, scene); } catch { } finally { renderer.setRenderTarget(old); } await new Promise(r => setTimeout(r, 30)); } }
   return { ready, tick, dress, menu, go, stop, lead: () => ev && !joys.on && EV[ev.id].lead ? EV[ev.id].lead(ev) : null, get now() { return ev; }, pay, EV, joys, coins, bubbles: bs };
 }
